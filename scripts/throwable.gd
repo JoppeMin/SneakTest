@@ -123,7 +123,7 @@ func _on_landed() -> void:
 	_landed = true
 	state = State.IDLE
 	SoundEmitter.emit(get_tree(), global_position, sound_radius, sound_accuracy)
-	SoundPulse.spawn(get_parent(), global_position, Color(1.0, 0.85, 0.4, 0.65), 4.0, 0.45)
+	SoundPulse.spawn(global_position, Color(1.0, 0.85, 0.4, 0.65), 4.0, 0.45)
 	if _sfx != null and _sfx.stream != null:
 		_sfx.pitch_scale = randf_range(0.9, 1.1)
 		_sfx.play()

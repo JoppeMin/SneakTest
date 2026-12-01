@@ -14,6 +14,7 @@ var _cols: int
 var _rows: int
 var _base_solid: PackedByteArray
 var _dynamic_count: PackedInt32Array
+var _reachable: PackedByteArray
 
 
 func _init(origin: Vector2, cols: int, rows: int) -> void:
@@ -72,6 +73,43 @@ func block_circle(center: Vector3, radius: float) -> void:
 func unblock_circle(center: Vector3, radius: float) -> void:
 	for cell in _circle_cells(center, radius):
 		_unmark_dynamic(cell)
+
+
+## Flood-fills the open cells connected to `from`. The spawner uses this so it
+## never places enemies in a sealed-off pocket (or behind a closed door).
+func compute_reachability(from: Vector3) -> void:
+	_reachable.resize(_cols * _rows)
+	_reachable.fill(0)
+	var start := world_to_cell(from)
+	if is_solid(start):
+		start = _nearest_open(start)
+	if start.x < 0:
+		return
+
+	var queue: Array[Vector2i] = [start]
+	_reachable[_index(start)] = 1
+	var head := 0
+	while head < queue.size():
+		var cell := queue[head]
+		head += 1
+		for dir in [Vector2i(1, 0), Vector2i(-1, 0), Vector2i(0, 1), Vector2i(0, -1)]:
+			var n: Vector2i = cell + dir
+			if not _in_bounds(n):
+				continue
+			if _reachable[_index(n)] == 1:
+				continue
+			if is_solid(n):
+				continue
+			_reachable[_index(n)] = 1
+			queue.append(n)
+
+
+func is_reachable_cell(cell: Vector2i) -> bool:
+	if not _in_bounds(cell):
+		return false
+	if _reachable.size() != _cols * _rows:
+		return false
+	return _reachable[_index(cell)] == 1
 
 
 func find_path(from: Vector3, to: Vector3) -> PackedVector3Array:

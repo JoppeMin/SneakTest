@@ -1,8 +1,9 @@
 # Project-Advancement-Syndrome
 
 A top-down third-person stealth/horde prototype made in **Godot 4.7.2**.
-Sneak through a volumetric fog-of-war, lure patrolling enemies with thrown
-boxes and alarm traps, and survive a horde that caps at 10.
+Sneak through a fog-of-war across a ship-like map of rooms and corridors, lure
+patrolling enemies with thrown boxes and alarm traps, find the key, and survive
+a horde that caps at 10.
 
 ## Controls
 
@@ -11,10 +12,17 @@ boxes and alarm traps, and survive a horde that caps at 10.
 | **WASD** | Move (screen-aligned) |
 | **Mouse** | Aim (the gun points at the pointer; shots fly to the cursor) |
 | **Left click** | Shoot |
-| **E** | Pick up / drop the nearest throwable box |
+| **E** | Pick up / drop a box, or open the locked door |
 | **Right click** | Throw the held box toward the cursor |
 | **Shift** | Run (fast, loud) |
-| **Ctrl** | Sneak (slow, silent) |
+| **C** | Sneak (slow, silent) |
+
+## The key and the locked door
+
+The east room is sealed by a door; the key floats in the north room. Walk over
+the key to pick it up (the HUD shows **KEY: carried**), then press **E** at the
+door to open it. Opening the door is deliberately loud — every enemy in earshot
+investigates the noise, so clear a path or be ready for a fight.
 
 ## Running
 
@@ -109,17 +117,20 @@ That error means the browser requested `index.wasm` and got a non‑200 response
 | Path | Purpose |
 | --- | --- |
 | [scripts/main.gd](scripts/main.gd) | Level, environment/lighting, fog layers, HUD |
-| [scripts/player.gd](scripts/player.gd) | Top-down controller, shooting, pick-up/throw |
+| [scripts/player.gd](scripts/player.gd) | Top-down controller, shooting, pick-up/throw, key/door interaction |
 | [scripts/enemy.gd](scripts/enemy.gd) | Investigation/chase/relocate AI |
 | [scripts/game_manager.gd](scripts/game_manager.gd) | Horde spawner (cap 10) |
-| [scripts/nav_grid.gd](scripts/nav_grid.gd) | Grid A* pathfinding + corpse blocking |
-| [scripts/projectile.gd](scripts/projectile.gd) | Lerped ballistic projectiles |
+| [scripts/nav_grid.gd](scripts/nav_grid.gd) | Grid A* pathfinding + corpse blocking + reachability |
+| [scripts/projectile.gd](scripts/projectile.gd) | Pooled lerped ballistic projectiles |
 | [scripts/throwable.gd](scripts/throwable.gd) | Distraction boxes |
 | [scripts/sound_trap.gd](scripts/sound_trap.gd) | Loud alarm traps |
 | [scripts/sound_emitter.gd](scripts/sound_emitter.gd) | Modular sound-cue broadcaster |
-| [scripts/sound_pulse.gd](scripts/sound_pulse.gd) | Reusable expanding sound ring |
-| [scripts/ragdoll.gd](scripts/ragdoll.gd) | Ragdoll corpses (freeze → obstacle → shootable) |
+| [scripts/sound_pulse.gd](scripts/sound_pulse.gd) | Pooled expanding sound rings (shared shader) |
+| [scripts/key.gd](scripts/key.gd) | Floating key pickup |
+| [scripts/door.gd](scripts/door.gd) | Key-locked door with a loud opening cue |
+| [scripts/ragdoll.gd](scripts/ragdoll.gd) | Ragdoll corpses (freeze → obstacle → shootable → burst ring) |
 | [shaders/dynamic_fog.gdshader](shaders/dynamic_fog.gdshader) | Volumetric smoke (Forward+ only) |
+| [shaders/sound_ring.gdshader](shaders/sound_ring.gdshader) | Shared instance-coloured sound ring |
 | [tools/gen_audio.py](tools/gen_audio.py) | Generates the procedural WAV sound effects |
 
 ## Notes
@@ -130,3 +141,7 @@ That error means the browser requested `index.wasm` and got a non‑200 response
   Godot import the WAVs if you change the sounds.
 - Web audio may stay silent until the first click/keypress (browser autoplay
   policy). Movement or shooting unlocks it.
+- Web performance: projectiles and sound rings are pooled, ragdoll bursts reuse
+  the ring pool instead of spawning particles, glow is disabled under the
+  Compatibility renderer, and the camera frames between the player and the
+  cursor (no velocity lead).

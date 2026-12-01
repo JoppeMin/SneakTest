@@ -12,6 +12,8 @@ const PlayerScene := preload("res://scenes/player.tscn")
 const ThrowableScript := preload("res://scripts/throwable.gd")
 const SoundTrapScript := preload("res://scripts/sound_trap.gd")
 const NavGridScript := preload("res://scripts/nav_grid.gd")
+const KeyScript := preload("res://scripts/key.gd")
+const DoorScript := preload("res://scripts/door.gd")
 
 # --- Tuning ------------------------------------------------------------------
 
@@ -25,13 +27,15 @@ const WAR_FOG_ALBEDO := Color(0.03, 0.035, 0.06)
 const SMOKE_DENSITY := 0.035
 const SMOKE_ALBEDO := Color(0.5, 0.55, 0.6)
 
-const CAMERA_OFFSET := Vector3(0.0, 16.0, 8.0)
+const CAMERA_OFFSET := Vector3(0.0, 17.0, 6.0)
 const ARENA_HALF := 30.0
 ## How far the player can see enemies (on top of line of sight).
 const VISION_RANGE := 14.0
 
 var _player = null
 var _camera: Camera3D
+var _camera_focus := Vector3.ZERO
+var _visibility_tick := 0
 var _smoke_mat: ShaderMaterial
 var _volumetric_available := true
 var _shot_pulse := 0.0
@@ -40,6 +44,7 @@ var _nav = null
 var _nav_obstacles: Array = []
 var _health_bar: ProgressBar
 var _death_label: Label
+var _key_label: Label
 
 
 func _ready() -> void:
@@ -57,7 +62,9 @@ func _ready() -> void:
 func _process(delta: float) -> void:
 	_update_camera(delta)
 	_update_smoke(delta)
-	_update_visibility()
+	_visibility_tick += 1
+	if _visibility_tick % 2 == 0:
+		_update_visibility()
 	_update_hud()
 
 
@@ -110,7 +117,9 @@ func _setup_environment() -> void:
 		env.volumetric_fog_temporal_reprojection_enabled = true
 		env.volumetric_fog_temporal_reprojection_amount = 0.85
 
-	env.glow_enabled = true
+	# Glow is a full-screen post-process; skip it on the Compatibility/Web
+	# renderer where fill rate is the bottleneck.
+	env.glow_enabled = _volumetric_available
 	env.glow_intensity = 0.6
 	env.glow_bloom = 0.15
 	env.glow_hdr_threshold = 0.9
@@ -140,18 +149,29 @@ func _setup_camera() -> void:
 	_camera.far = 220.0
 	_camera.current = true
 	add_child(_camera)
-	_camera.global_position = Vector3(-24.0, CAMERA_OFFSET.y, 24.0 + CAMERA_OFFSET.z)
+	_camera.global_position = Vector3(0.0, CAMERA_OFFSET.y, 23.0 + CAMERA_OFFSET.z)
 
 
 func _update_camera(delta: float) -> void:
 	if _player == null or _camera == null:
 		return
-	var vel: Vector3 = Vector3(_player.velocity.x, 0.0, _player.velocity.z)
-	var lead: Vector3 = vel * 0.10
-	var target: Vector3 = _player.global_position + CAMERA_OFFSET + lead
+
+	# Frame the space between the player and the cursor instead of leading the
+	# camera with velocity (which made the view tilt/rock while moving).
+	var focus: Vector3 = _player.global_position
+	var aim: Vector3 = _player.aim_world
+	var to_aim: Vector3 = aim - focus
+	to_aim.y = 0.0
+	var dist := to_aim.length()
+	if dist > 12.0:
+		to_aim *= 12.0 / dist
+	focus += to_aim * 0.40
+	focus.y = 0.0
+
+	_camera_focus = _camera_focus.lerp(focus, 1.0 - exp(-6.0 * delta))
+	var target: Vector3 = _camera_focus + CAMERA_OFFSET
 	_camera.global_position = _camera.global_position.lerp(target, 1.0 - exp(-8.0 * delta))
-	var look: Vector3 = _player.global_position + Vector3(0.0, 1.0, 0.0) + lead
-	_camera.look_at(look, Vector3.UP)
+	_camera.look_at(_camera_focus + Vector3(0.0, 1.0, 0.0), Vector3.UP)
 
 
 # --- Fog volumes -------------------------------------------------------------
@@ -219,61 +239,125 @@ func _on_player_fired(origin: Vector3, _direction: Vector3, _noise: float) -> vo
 
 func _build_level() -> void:
 	# Ground.
-	_make_box(Vector3(0.0, -0.5, 0.0), Vector3(76.0, 1.0, 76.0), Color(0.28, 0.30, 0.33), "Ground", false)
+	_make_box(Vector3(0.0, -0.5, 0.0), Vector3(76.0, 1.0, 76.0), Color(0.20, 0.22, 0.27), "Ground", false)
 
-	# Perimeter walls.
-	_make_box(Vector3(0.0, 2.5, -ARENA_HALF), Vector3(61.0, 5.0, 1.0), Color(0.20, 0.22, 0.26), "WallNorth")
-	_make_box(Vector3(0.0, 2.5, ARENA_HALF), Vector3(61.0, 5.0, 1.0), Color(0.20, 0.22, 0.26), "WallSouth")
-	_make_box(Vector3(-ARENA_HALF, 2.5, 0.0), Vector3(1.0, 5.0, 61.0), Color(0.20, 0.22, 0.26), "WallWest")
-	_make_box(Vector3(ARENA_HALF, 2.5, 0.0), Vector3(1.0, 5.0, 61.0), Color(0.20, 0.22, 0.26), "WallEast")
+	# Perimeter hull.
+	var hull := Color(0.17, 0.20, 0.26)
+	var wall := Color(0.23, 0.27, 0.34)
+	_make_box(Vector3(0.0, 2.5, -ARENA_HALF), Vector3(61.0, 5.0, 1.0), hull, "WallNorth")
+	_make_box(Vector3(0.0, 2.5, ARENA_HALF), Vector3(61.0, 5.0, 1.0), hull, "WallSouth")
+	_make_box(Vector3(-ARENA_HALF, 2.5, 0.0), Vector3(1.0, 5.0, 61.0), hull, "WallWest")
+	_make_box(Vector3(ARENA_HALF, 2.5, 0.0), Vector3(1.0, 5.0, 61.0), hull, "WallEast")
 
-	# Interior walls (a broken square around the middle).
-	_make_box(Vector3(0.0, 2.5, -12.0), Vector3(16.0, 5.0, 1.0), Color(0.24, 0.26, 0.30), "InnerNorth")
-	_make_box(Vector3(0.0, 2.5, 12.0), Vector3(16.0, 5.0, 1.0), Color(0.24, 0.26, 0.30), "InnerSouth")
-	_make_box(Vector3(-12.0, 2.5, 0.0), Vector3(1.0, 5.0, 16.0), Color(0.24, 0.26, 0.30), "InnerWest")
-	_make_box(Vector3(12.0, 2.5, 0.0), Vector3(1.0, 5.0, 16.0), Color(0.24, 0.26, 0.30), "InnerEast")
+	# Central hub ("cafeteria"): 16x16, a 4-wide doorway on each side.
+	_make_box(Vector3(-5.0, 2.5, -8.0), Vector3(6.0, 5.0, 1.0), wall, "HubN_L")
+	_make_box(Vector3(5.0, 2.5, -8.0), Vector3(6.0, 5.0, 1.0), wall, "HubN_R")
+	_make_box(Vector3(-5.0, 2.5, 8.0), Vector3(6.0, 5.0, 1.0), wall, "HubS_L")
+	_make_box(Vector3(5.0, 2.5, 8.0), Vector3(6.0, 5.0, 1.0), wall, "HubS_R")
+	_make_box(Vector3(-8.0, 2.5, -5.0), Vector3(1.0, 5.0, 6.0), wall, "HubW_N")
+	_make_box(Vector3(-8.0, 2.5, 5.0), Vector3(1.0, 5.0, 6.0), wall, "HubW_S")
+	_make_box(Vector3(8.0, 2.5, -5.0), Vector3(1.0, 5.0, 6.0), wall, "HubE_N")
+	_make_box(Vector3(8.0, 2.5, 5.0), Vector3(1.0, 5.0, 6.0), wall, "HubE_S")
 
-	# Pillars.
-	_make_box(Vector3(9.0, 2.5, 9.0), Vector3(2.0, 5.0, 2.0), Color(0.30, 0.32, 0.36), "PillarSE")
-	_make_box(Vector3(-9.0, 2.5, 9.0), Vector3(2.0, 5.0, 2.0), Color(0.30, 0.32, 0.36), "PillarSW")
-	_make_box(Vector3(9.0, 2.5, -9.0), Vector3(2.0, 5.0, 2.0), Color(0.30, 0.32, 0.36), "PillarNE")
-	_make_box(Vector3(-9.0, 2.5, -9.0), Vector3(2.0, 5.0, 2.0), Color(0.30, 0.32, 0.36), "PillarNW")
+	# Four 4-wide corridors radiating from the hub. The north corridor's east
+	# wall and the south corridor's west wall are split to open side alcoves.
+	_make_box(Vector3(-2.5, 2.5, -13.0), Vector3(1.0, 5.0, 10.0), wall, "CorrN_W")
+	_make_box(Vector3(2.5, 2.5, -16.5), Vector3(1.0, 5.0, 3.0), wall, "CorrN_E_N")
+	_make_box(Vector3(2.5, 2.5, -9.5), Vector3(1.0, 5.0, 3.0), wall, "CorrN_E_S")
+	_make_box(Vector3(-2.5, 2.5, 9.5), Vector3(1.0, 5.0, 3.0), wall, "CorrS_W_N")
+	_make_box(Vector3(-2.5, 2.5, 16.5), Vector3(1.0, 5.0, 3.0), wall, "CorrS_W_S")
+	_make_box(Vector3(2.5, 2.5, 13.0), Vector3(1.0, 5.0, 10.0), wall, "CorrS_E")
+	_make_box(Vector3(-13.0, 2.5, -2.5), Vector3(10.0, 5.0, 1.0), wall, "CorrW_N")
+	_make_box(Vector3(-13.0, 2.5, 2.5), Vector3(10.0, 5.0, 1.0), wall, "CorrW_S")
+	_make_box(Vector3(13.0, 2.5, -2.5), Vector3(10.0, 5.0, 1.0), wall, "CorrE_N")
+	_make_box(Vector3(13.0, 2.5, 2.5), Vector3(10.0, 5.0, 1.0), wall, "CorrE_S")
 
-	# Low crates for cover.
-	_make_box(Vector3(5.0, 0.75, -5.0), Vector3(3.0, 1.5, 3.0), Color(0.34, 0.30, 0.24), "CrateA")
-	_make_box(Vector3(-5.0, 0.75, 5.0), Vector3(3.0, 1.5, 3.0), Color(0.34, 0.30, 0.24), "CrateB")
-	_make_box(Vector3(18.0, 0.75, -22.0), Vector3(3.0, 1.5, 3.0), Color(0.34, 0.30, 0.24), "CrateC")
-	_make_box(Vector3(-22.0, 0.75, 18.0), Vector3(3.0, 1.5, 3.0), Color(0.34, 0.30, 0.24), "CrateD")
+	# Side alcoves branching off the north/south corridors.
+	_make_box(Vector3(6.0, 2.5, -15.0), Vector3(6.0, 5.0, 1.0), wall, "AlcoveNE_N")
+	_make_box(Vector3(6.0, 2.5, -11.0), Vector3(6.0, 5.0, 1.0), wall, "AlcoveNE_S")
+	_make_box(Vector3(9.0, 2.5, -13.0), Vector3(1.0, 5.0, 4.0), wall, "AlcoveNE_E")
+	_make_box(Vector3(-6.0, 2.5, 11.0), Vector3(6.0, 5.0, 1.0), wall, "AlcoveSW_N")
+	_make_box(Vector3(-6.0, 2.5, 15.0), Vector3(6.0, 5.0, 1.0), wall, "AlcoveSW_S")
+	_make_box(Vector3(-9.0, 2.5, 13.0), Vector3(1.0, 5.0, 4.0), wall, "AlcoveSW_W")
+
+	# North room (reactor), south doorway.
+	_make_box(Vector3(-7.0, 2.5, -18.0), Vector3(10.0, 5.0, 1.0), wall, "RoomN_S_L")
+	_make_box(Vector3(7.0, 2.5, -18.0), Vector3(10.0, 5.0, 1.0), wall, "RoomN_S_R")
+	_make_box(Vector3(-12.0, 2.5, -23.5), Vector3(1.0, 5.0, 11.0), wall, "RoomN_W")
+	_make_box(Vector3(12.0, 2.5, -23.5), Vector3(1.0, 5.0, 11.0), wall, "RoomN_E")
+
+	# South room (spawn), north doorway.
+	_make_box(Vector3(-7.0, 2.5, 18.0), Vector3(10.0, 5.0, 1.0), wall, "RoomS_N_L")
+	_make_box(Vector3(7.0, 2.5, 18.0), Vector3(10.0, 5.0, 1.0), wall, "RoomS_N_R")
+	_make_box(Vector3(-12.0, 2.5, 23.5), Vector3(1.0, 5.0, 11.0), wall, "RoomS_W")
+	_make_box(Vector3(12.0, 2.5, 23.5), Vector3(1.0, 5.0, 11.0), wall, "RoomS_E")
+
+	# West room, east doorway.
+	_make_box(Vector3(-18.0, 2.5, -7.0), Vector3(1.0, 5.0, 10.0), wall, "RoomW_E_N")
+	_make_box(Vector3(-18.0, 2.5, 7.0), Vector3(1.0, 5.0, 10.0), wall, "RoomW_E_S")
+	_make_box(Vector3(-23.5, 2.5, -12.0), Vector3(11.0, 5.0, 1.0), wall, "RoomW_N")
+	_make_box(Vector3(-23.5, 2.5, 12.0), Vector3(11.0, 5.0, 1.0), wall, "RoomW_S")
+
+	# East room (locked), west doorway.
+	_make_box(Vector3(18.0, 2.5, -7.0), Vector3(1.0, 5.0, 10.0), wall, "RoomE_W_N")
+	_make_box(Vector3(18.0, 2.5, 7.0), Vector3(1.0, 5.0, 10.0), wall, "RoomE_W_S")
+	_make_box(Vector3(23.5, 2.5, -12.0), Vector3(11.0, 5.0, 1.0), wall, "RoomE_N")
+	_make_box(Vector3(23.5, 2.5, 12.0), Vector3(11.0, 5.0, 1.0), wall, "RoomE_S")
+
+	# Cover in the rooms and hub.
+	var crate := Color(0.36, 0.30, 0.22)
+	_make_box(Vector3(-5.5, 0.75, -5.5), Vector3(2.5, 1.5, 2.5), crate, "CrateHubNW")
+	_make_box(Vector3(5.5, 0.75, 5.5), Vector3(2.5, 1.5, 2.5), crate, "CrateHubSE")
+	_make_box(Vector3(-8.0, 0.75, -22.0), Vector3(3.0, 1.5, 3.0), crate, "CrateN1")
+	_make_box(Vector3(8.0, 0.75, -22.0), Vector3(3.0, 1.5, 3.0), crate, "CrateN2")
+	_make_box(Vector3(-8.0, 0.75, 22.0), Vector3(3.0, 1.5, 3.0), crate, "CrateS1")
+	_make_box(Vector3(8.0, 0.75, 22.0), Vector3(3.0, 1.5, 3.0), crate, "CrateS2")
+	_make_box(Vector3(-23.0, 0.75, -5.0), Vector3(3.0, 1.5, 3.0), crate, "CrateW1")
+	_make_box(Vector3(-23.0, 0.75, 5.0), Vector3(3.0, 1.5, 3.0), crate, "CrateW2")
+	_make_box(Vector3(23.0, 0.75, 0.0), Vector3(3.0, 1.5, 3.0), crate, "CrateE1")
 
 	# Throwable distraction boxes.
 	var box_spots := [
-		Vector3(-19.0, 0.25, 20.0),
-		Vector3(-26.0, 0.25, 12.0),
-		Vector3(-14.0, 0.25, 22.0),
-		Vector3(0.0, 0.25, 16.0),
-		Vector3(16.0, 0.25, 10.0),
-		Vector3(18.0, 0.25, 0.0),
-		Vector3(-8.0, 0.25, -18.0),
-		Vector3(8.0, 0.25, -18.0),
+		Vector3(-3.0, 0.25, -3.0),
+		Vector3(3.0, 0.25, 3.0),
+		Vector3(0.0, 0.25, -12.0),
+		Vector3(0.0, 0.25, 12.0),
+		Vector3(-12.0, 0.25, 0.0),
+		Vector3(12.0, 0.25, 0.0),
+		Vector3(5.0, 0.25, -23.0),
+		Vector3(-5.0, 0.25, 23.0),
+		Vector3(-23.0, 0.25, 0.0),
+		Vector3(6.0, 0.25, -13.0),
+		Vector3(-6.0, 0.25, 13.0),
 	]
 	for spot in box_spots:
 		_make_throwable(spot)
 
 	# Loud alarm traps (shoot them, or step too close).
 	var trap_spots := [
-		Vector3(-22.0, 0.0, 8.0),
-		Vector3(10.0, 0.0, 18.0),
-		Vector3(-6.0, 0.0, -20.0),
-		Vector3(20.0, 0.0, -12.0),
+		Vector3(0.0, 0.0, -15.0),
+		Vector3(0.0, 0.0, 15.0),
+		Vector3(-15.0, 0.0, 0.0),
+		Vector3(6.0, 0.0, -6.0),
 	]
 	for spot in trap_spots:
 		_make_trap(spot)
 
-	# Instruction signs near the spawn.
-	_make_label(Vector3(-24.0, 2.6, 24.0), "WASD move   |   Shift run   |   Ctrl sneak")
-	_make_label(Vector3(-22.0, 2.0, 26.0), "Mouse aim   |   Left click shoot")
-	_make_label(Vector3(-20.0, 1.5, 22.0), "E pick up box / Right-click throw\nShoot red traps or throw boxes to lure enemies.")
-	_make_label(Vector3(-18.0, 1.1, 24.0), "Enemies investigate noise - sneak and flank!")
+	# Key in the north room; the locked door seals the east room.
+	var key = KeyScript.new()
+	key.position = Vector3(0.0, 0.9, -23.0)
+	add_child(key)
+
+	var door = DoorScript.new()
+	door.position = Vector3(18.0, 2.4, 0.0)
+	add_child(door)
+
+	# Instruction signs near the spawn (south room).
+	_make_label(Vector3(-10.0, 3.0, 25.0), "WASD move   |   Shift run   |   C sneak")
+	_make_label(Vector3(-8.0, 2.4, 27.0), "Mouse aim   |   Left click shoot")
+	_make_label(Vector3(-6.0, 1.9, 23.0), "E pick up box / Right-click throw\nShoot traps or throw boxes to lure enemies.")
+	_make_label(Vector3(-4.0, 1.5, 26.0), "Find the key in the north room -> open the east door.")
+	_make_label(Vector3(-2.0, 1.1, 24.0), "Opening the door is LOUD - be ready to fight or flee.")
 
 
 func _build_nav_grid() -> void:
@@ -283,11 +367,21 @@ func _build_nav_grid() -> void:
 		var half: Vector2 = obstacle["half"]
 		_nav.block_rect(center, half, 0.5)
 
+	# Closed doors block navigation until they are opened.
+	for door in get_tree().get_nodes_in_group("doors"):
+		if not is_instance_valid(door):
+			continue
+		door.nav_grid = _nav
+		_nav.block_circle(door.global_position, door.nav_radius)
+
 
 func _spawn_player() -> void:
 	_player = PlayerScene.instantiate()
-	_player.position = Vector3(-24.0, 0.5, 24.0)
+	_player.position = Vector3(0.0, 0.5, 23.0)
 	add_child(_player)
+	_player.aim_world = _player.global_position
+	_camera_focus = _player.global_position
+	_camera.global_position = _camera_focus + CAMERA_OFFSET
 	if _player.has_signal("fired"):
 		_player.fired.connect(_on_player_fired)
 
@@ -356,6 +450,14 @@ func _setup_hud() -> void:
 	_death_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	layer.add_child(_death_label)
 
+	_key_label = Label.new()
+	_key_label.text = ""
+	_key_label.add_theme_font_size_override("font_size", 22)
+	_key_label.add_theme_color_override("font_color", Color(1.0, 0.82, 0.25))
+	_key_label.position = Vector2(24.0, 58.0)
+	_key_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	layer.add_child(_key_label)
+
 
 func _update_hud() -> void:
 	if _player == null:
@@ -365,6 +467,8 @@ func _update_hud() -> void:
 		_health_bar.value = _player.health
 	if _death_label != null:
 		_death_label.text = "YOU DIED" if _player.is_dead else ""
+	if _key_label != null:
+		_key_label.text = "KEY: carried" if _player.has_key else ""
 
 
 # --- Helpers -----------------------------------------------------------------

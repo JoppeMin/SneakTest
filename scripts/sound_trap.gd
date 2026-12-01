@@ -79,7 +79,7 @@ func _trigger() -> void:
 	_cooldown = cooldown
 	_flash = 1.0
 	SoundEmitter.emit(get_tree(), global_position, sound_radius, sound_accuracy)
-	SoundPulse.spawn(get_parent(), global_position, Color(1.0, 0.45, 0.15, 0.8), 6.0, 0.6)
+	SoundPulse.spawn(global_position, Color(1.0, 0.45, 0.15, 0.8), 6.0, 0.6)
 	if _sfx != null and _sfx.stream != null:
 		_sfx.pitch_scale = randf_range(0.95, 1.05)
 		_sfx.play()

@@ -479,7 +479,7 @@ func _update_footsteps(delta: float) -> void:
 			_footstep.play()
 			played = true
 		if played and _should_show_sound_ring():
-			SoundPulse.spawn(get_parent(), global_position, Color(0.55, 0.8, 1.0, 0.55), 3.0, interval)
+			SoundPulse.spawn(global_position, Color(0.55, 0.8, 1.0, 0.55), 3.0, interval)
 
 
 func _should_show_sound_ring() -> bool:
@@ -488,8 +488,6 @@ func _should_show_sound_ring() -> bool:
 	if _player == null:
 		return false
 	if global_position.distance_to(_player.global_position) > 24.0:
-		return false
-	if get_tree().get_nodes_in_group("sound_rings").size() >= 16:
 		return false
 	return true
 
@@ -501,7 +499,7 @@ func _play_alert() -> void:
 		_alert_sfx.play()
 		played = true
 	if played and _should_show_sound_ring():
-		SoundPulse.spawn(get_parent(), global_position, Color(0.55, 0.8, 1.0, 0.55), 4.5, 0.45)
+		SoundPulse.spawn(global_position, Color(0.55, 0.8, 1.0, 0.55), 4.5, 0.45)
 
 
 func _update_flash() -> void:

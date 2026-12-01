@@ -103,6 +103,31 @@ def trap_alarm():
     return normalize((tone + noise) * env)
 
 
+def key_pickup():
+    n = int(SR * 0.5)
+    t = np.arange(n) / SR
+    sig = np.zeros(n)
+    for i, f in enumerate((880.0, 1320.0)):
+        start = int(i * 0.085 * SR)
+        tt = t[start:] - t[start]
+        env = np.minimum(tt / 0.006, 1.0) * np.exp(-tt * 7.5)
+        sig[start:] += (np.sin(2.0 * np.pi * f * tt) + 0.35 * np.sin(2.0 * np.pi * f * 2.0 * tt)) * env
+    return normalize(sig * 0.8)
+
+
+def door_open():
+    n = int(SR * 0.8)
+    t = np.arange(n) / SR
+    rumble = np.sin(2.0 * np.pi * 52.0 * t) * np.exp(-t * 2.2)
+    servo_freq = 150.0 + 180.0 * t
+    servo = np.sin(2.0 * np.pi * np.cumsum(servo_freq) / SR) * 0.3 * np.exp(-t * 1.6)
+    grind = lowpass(rng.standard_normal(n), 12) * 0.55 * np.exp(-t * 2.6)
+    clunk = np.sin(2.0 * np.pi * 68.0 * t) * np.exp(-t * 18.0)
+    sig = 0.85 * rumble + servo + grind + 0.9 * clunk
+    attack = np.minimum(t / 0.015, 1.0)
+    return normalize(sig * attack * np.exp(-t * 0.5))
+
+
 if __name__ == "__main__":
     write_wav("footstep_player.wav", footstep(120.0, 0.13, 0.5, 12))
     write_wav("footstep_enemy.wav", footstep(90.0, 0.16, 0.65, 18))
@@ -110,3 +135,5 @@ if __name__ == "__main__":
     write_wav("enemy_alert.wav", enemy_alert())
     write_wav("throw_impact.wav", throw_impact())
     write_wav("trap_alarm.wav", trap_alarm())
+    write_wav("key_pickup.wav", key_pickup())
+    write_wav("door_open.wav", door_open())

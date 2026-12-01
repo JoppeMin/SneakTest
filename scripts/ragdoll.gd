@@ -1,5 +1,7 @@
 extends RigidBody3D
 
+const SoundPulse := preload("res://scripts/sound_pulse.gd")
+
 ## Physics ragdoll for a dead enemy.
 ##
 ## While tumbling it only collides with the world (layer 1) and *not* with the
@@ -133,37 +135,9 @@ func _burst() -> void:
 	if _bursting:
 		return
 	_bursting = true
-	_spawn_burst_particles()
+	# A pooled ring reads as a burst without spawning particle nodes/materials
+	# (which stuttered the web build on every kill).
+	SoundPulse.spawn(global_position + Vector3(0.0, 0.3, 0.0), Color(0.95, 0.25, 0.15, 0.85), 5.5, 0.45)
 	if _frozen and nav_grid != null:
 		nav_grid.unblock_circle(global_position, block_radius)
 	queue_free()
-
-
-func _spawn_burst_particles() -> void:
-	var parent := get_parent()
-	if parent == null:
-		return
-	var particles := CPUParticles3D.new()
-	particles.one_shot = true
-	particles.explosiveness = 1.0
-	particles.amount = 18
-	particles.lifetime = 0.55
-	particles.direction = Vector3.UP
-	particles.spread = 180.0
-	particles.initial_velocity_min = 2.5
-	particles.initial_velocity_max = 6.0
-	particles.gravity = Vector3(0.0, -14.0, 0.0)
-	particles.scale_amount_min = 0.04
-	particles.scale_amount_max = 0.10
-	var part_mesh := SphereMesh.new()
-	part_mesh.radius = 1.0
-	part_mesh.height = 2.0
-	var part_mat := StandardMaterial3D.new()
-	part_mat.albedo_color = Color(0.55, 0.10, 0.10)
-	part_mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-	part_mesh.material = part_mat
-	particles.mesh = part_mesh
-	parent.add_child(particles)
-	particles.global_position = global_position
-	particles.emitting = true
-	get_tree().create_timer(0.8).timeout.connect(particles.queue_free)

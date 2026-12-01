@@ -5,7 +5,7 @@ const SoundEmitter := preload("res://scripts/sound_emitter.gd")
 
 ## Top-down player controller.
 ##
-## WASD moves relative to the camera, Shift runs, Ctrl sneaks (silent).
+## WASD moves relative to the camera, Shift runs, C sneaks (silent).
 ## The mouse aims: the body and gun rotate to face the cursor, and left click
 ## shoots through the cursor. Running/walking makes noise that enemies can
 ## hear; sneaking does not.
@@ -28,10 +28,13 @@ const SoundEmitter := preload("res://scripts/sound_emitter.gd")
 
 ## Horizontal aim direction (unit vector on the XZ plane).
 var aim_dir := Vector3(0.0, 0.0, -1.0)
+## World-space point under the cursor on the ground plane (for camera framing).
+var aim_world := Vector3.ZERO
 ## How far enemies can currently hear this player (0 = silent).
 var noise_radius := 0.0
 var health := 100.0
 var is_dead := false
+var has_key := false
 
 var _camera: Camera3D
 var _last_shot := -10.0
@@ -44,6 +47,11 @@ var _dead_timer := 0.0
 var _hit_flash := 0.0
 var _body_mat: StandardMaterial3D
 var _held = null
+var _bullet_pool: Array = []
+var _bullet_cursor := 0
+var _impact_fx: MeshInstance3D
+var _impact_timer := 0.0
+var _door_range := 2.8
 
 var _body: Node3D
 var _gun: Node3D
@@ -69,6 +77,7 @@ func _ready() -> void:
 	_build_gun()
 	_build_lantern()
 	_build_audio()
+	_build_combat_fx()
 
 
 func _build_body() -> void:
@@ -226,6 +235,7 @@ func _update_aim() -> void:
 	if hit == null:
 		return
 	var ground := hit as Vector3
+	aim_world = ground
 	var dir := ground - global_position
 	dir.y = 0.0
 	if dir.length_squared() > 0.0004:
@@ -268,6 +278,10 @@ func _update_body(delta: float) -> void:
 
 	_muzzle_light.light_energy = move_toward(_muzzle_light.light_energy, 0.0, 45.0 * delta)
 	_update_hit_flash(delta)
+
+	_impact_timer = maxf(_impact_timer - delta, 0.0)
+	if _impact_fx != null and _impact_timer <= 0.0:
+		_impact_fx.visible = false
 
 
 func _update_hit_flash(delta: float) -> void:
@@ -322,7 +336,11 @@ func _play_footstep(running: bool) -> void:
 
 func _handle_interaction() -> void:
 	if Input.is_action_just_pressed("interact"):
-		_toggle_pickup()
+		var door = _nearest_door()
+		if door != null:
+			door.try_open(self)
+		else:
+			_toggle_pickup()
 	if Input.is_action_just_pressed("throw") and _held != null and is_instance_valid(_held):
 		var target := _resolve_shot_target()
 		_held.throw_at(target)
@@ -362,6 +380,29 @@ func _toggle_pickup() -> void:
 		_held = nearest
 
 
+func _nearest_door():
+	var nearest = null
+	var nearest_dist := _door_range
+	for door in get_tree().get_nodes_in_group("doors"):
+		if not is_instance_valid(door):
+			continue
+		var delta: Vector3 = door.global_position - global_position
+		delta.y = 0.0
+		var d := delta.length()
+		if d < nearest_dist:
+			nearest_dist = d
+			nearest = door
+	return nearest
+
+
+func give_key() -> void:
+	has_key = true
+
+
+func consume_key() -> void:
+	has_key = false
+
+
 # --- Combat ------------------------------------------------------------------
 
 func _try_shoot() -> void:
@@ -374,9 +415,6 @@ func _try_shoot() -> void:
 
 func _shoot() -> void:
 	var muzzle := _muzzle.global_position
-	var parent := get_parent()
-	if parent == null:
-		return
 
 	# Aim at the exact point under the cursor; the moving projectile is then
 	# interrupted by the first body along that line.
@@ -390,10 +428,10 @@ func _shoot() -> void:
 	else:
 		distance = shoot_range
 
-	var bullet = ProjectileScript.new()
-	bullet.setup(dir, projectile_speed, distance, shot_damage, get_rid())
-	parent.add_child(bullet)
-	bullet.global_position = muzzle
+	var bullet = _get_bullet()
+	if bullet != null:
+		bullet.fire(dir, projectile_speed, distance, shot_damage, get_rid(), self)
+		bullet.global_position = muzzle
 
 	_play_gunshot()
 	SoundEmitter.emit(get_tree(), muzzle, 20.0, 2.0)
@@ -425,6 +463,73 @@ func _resolve_shot_target() -> Vector3:
 	if ground != null:
 		return ground as Vector3
 	return global_position + aim_dir * shoot_range
+
+
+func _build_combat_fx() -> void:
+	var parent := get_parent()
+	if parent == null:
+		return
+	for i in range(12):
+		var bullet = ProjectileScript.new()
+		parent.add_child(bullet)
+		bullet.deactivate()
+		_bullet_pool.append(bullet)
+
+	_impact_fx = MeshInstance3D.new()
+	var spark_mesh := SphereMesh.new()
+	spark_mesh.radius = 0.08
+	spark_mesh.height = 0.16
+	_impact_fx.mesh = spark_mesh
+	var spark_mat := StandardMaterial3D.new()
+	spark_mat.albedo_color = Color(1.0, 0.9, 0.5)
+	spark_mat.emission_enabled = true
+	spark_mat.emission = Color(1.0, 0.7, 0.2)
+	spark_mat.emission_energy_multiplier = 4.0
+	spark_mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	_impact_fx.material_override = spark_mat
+	_impact_fx.visible = false
+	parent.add_child(_impact_fx)
+
+	_warm_up_fx()
+
+
+func _warm_up_fx() -> void:
+	# Render each effect once during load so the Web build does not compile
+	# their shaders on the first shot (which shows up as a hitch).
+	if _bullet_pool.is_empty():
+		return
+	var probe: Node3D = _bullet_pool[0]
+	probe.global_position = global_position + Vector3(0.0, 1.4, 0.0)
+	probe.visible = true
+	await get_tree().process_frame
+	probe.visible = false
+	if _impact_fx != null:
+		_impact_fx.global_position = global_position + Vector3(0.0, 1.0, 0.0)
+		_impact_fx.visible = true
+		await get_tree().process_frame
+		_impact_fx.visible = false
+
+
+func _get_bullet():
+	for i in range(_bullet_pool.size()):
+		var idx: int = (_bullet_cursor + i) % _bullet_pool.size()
+		var bullet = _bullet_pool[idx]
+		if bullet != null and is_instance_valid(bullet) and not bullet.active:
+			_bullet_cursor = (idx + 1) % _bullet_pool.size()
+			return bullet
+	if _bullet_pool.is_empty():
+		return null
+	var fallback = _bullet_pool[_bullet_cursor]
+	_bullet_cursor = (_bullet_cursor + 1) % _bullet_pool.size()
+	return fallback
+
+
+func show_impact(pos: Vector3) -> void:
+	if _impact_fx == null:
+		return
+	_impact_fx.global_position = pos
+	_impact_fx.visible = true
+	_impact_timer = 0.08
 
 
 func _play_gunshot() -> void:
@@ -474,6 +579,7 @@ func _respawn() -> void:
 	_move_vel = Vector3.ZERO
 	_knockback = Vector3.ZERO
 	_hit_flash = 0.0
+	has_key = false
 
 
 func _update_death(delta: float) -> void:
