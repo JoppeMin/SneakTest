@@ -73,6 +73,10 @@ func take_damage(_amount: float, _dir: Vector3, _point: Vector3) -> void:
 	_trigger()
 
 
+func trigger() -> void:
+	_trigger()
+
+
 func _trigger() -> void:
 	if _cooldown > 0.0:
 		return

@@ -19,19 +19,20 @@ const AmmoScript := preload("res://scripts/ammo.gd")
 # --- Tuning ------------------------------------------------------------------
 
 # Traditional fog is the cheap way to hide distant things (fog of war).
-const TRADITIONAL_FOG_DENSITY := 0.055
-const TRADITIONAL_FOG_COLOR := Color(0.015, 0.02, 0.035)
+const TRADITIONAL_FOG_DENSITY := 0.045
+const TRADITIONAL_FOG_COLOR := Color(0.02, 0.025, 0.04)
 # Primary volumetric layer: dark.
-const WAR_FOG_DENSITY := 0.05
+const WAR_FOG_DENSITY := 0.04
 const WAR_FOG_ALBEDO := Color(0.03, 0.035, 0.06)
 # Secondary volumetric layer: lighter + animated.
-const SMOKE_DENSITY := 0.035
+const SMOKE_DENSITY := 0.03
 const SMOKE_ALBEDO := Color(0.5, 0.55, 0.6)
 
 const CAMERA_OFFSET := Vector3(0.0, 17.0, 6.0)
 const ARENA_HALF := 30.0
-## How far the player can see enemies (on top of line of sight).
-const VISION_RANGE := 9.0
+## The fog-of-war is effectively infinite: enemies are revealed across the map
+## as long as nothing solid (wall / pillar / crate) blocks the line of sight.
+const VISION_RANGE := 200.0
 
 var _player = null
 var _camera: Camera3D
@@ -87,11 +88,11 @@ func _setup_environment() -> void:
 	var env := Environment.new()
 
 	env.background_mode = Environment.BG_COLOR
-	env.background_color = Color(0.01, 0.012, 0.02)
+	env.background_color = Color(0.02, 0.024, 0.038)
 
 	env.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
 	env.ambient_light_color = Color(0.16, 0.20, 0.30)
-	env.ambient_light_energy = 0.10
+	env.ambient_light_energy = 0.16
 
 	# Traditional fog hides the distance and is very cheap. It works in every
 	# renderer, including Compatibility (Web).
@@ -137,7 +138,7 @@ func _setup_environment() -> void:
 	sun.name = "FillLight"
 	sun.rotation_degrees = Vector3(-60.0, -40.0, 0.0)
 	sun.light_color = Color(0.6, 0.7, 1.0)
-	sun.light_energy = 0.10
+	sun.light_energy = 0.20
 	sun.shadow_enabled = false
 	sun.light_volumetric_fog_energy = 0.0
 	add_child(sun)
@@ -317,6 +318,22 @@ func _build_level() -> void:
 	_make_box(Vector3(-23.0, 0.75, -5.0), Vector3(3.0, 1.5, 3.0), crate, "CrateW1")
 	_make_box(Vector3(-23.0, 0.75, 5.0), Vector3(3.0, 1.5, 3.0), crate, "CrateW2")
 	_make_box(Vector3(23.0, 0.75, 0.0), Vector3(3.0, 1.5, 3.0), crate, "CrateE1")
+
+	# Pillars and low boxes to hide behind.
+	var pillar := Color(0.28, 0.31, 0.38)
+	_make_box(Vector3(0.0, 2.5, 0.0), Vector3(2.0, 5.0, 2.0), pillar, "PillarHub")
+	_make_box(Vector3(-6.0, 2.5, -26.0), Vector3(2.0, 5.0, 2.0), pillar, "PillarN1")
+	_make_box(Vector3(6.0, 2.5, -26.0), Vector3(2.0, 5.0, 2.0), pillar, "PillarN2")
+	_make_box(Vector3(-5.0, 2.5, 20.0), Vector3(2.0, 5.0, 2.0), pillar, "PillarS1")
+	_make_box(Vector3(5.0, 2.5, 20.0), Vector3(2.0, 5.0, 2.0), pillar, "PillarS2")
+	_make_box(Vector3(-26.0, 2.5, -6.0), Vector3(2.0, 5.0, 2.0), pillar, "PillarW1")
+	_make_box(Vector3(-26.0, 2.5, 6.0), Vector3(2.0, 5.0, 2.0), pillar, "PillarW2")
+	_make_box(Vector3(26.0, 2.5, -6.0), Vector3(2.0, 5.0, 2.0), pillar, "PillarE1")
+	_make_box(Vector3(26.0, 2.5, 6.0), Vector3(2.0, 5.0, 2.0), pillar, "PillarE2")
+	_make_box(Vector3(0.0, 0.75, -26.0), Vector3(2.4, 1.5, 2.4), crate, "BoxN")
+	_make_box(Vector3(0.0, 0.75, 27.0), Vector3(2.4, 1.5, 2.4), crate, "BoxS")
+	_make_box(Vector3(-26.0, 0.75, 0.0), Vector3(2.4, 1.5, 2.4), crate, "BoxW")
+	_make_box(Vector3(26.0, 0.75, 0.0), Vector3(2.4, 1.5, 2.4), crate, "BoxE")
 
 	# Throwable distraction boxes.
 	var box_spots := [

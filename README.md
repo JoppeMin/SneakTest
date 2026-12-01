@@ -3,7 +3,7 @@
 A top-down third-person stealth/horde prototype made in **Godot 4.7.2**.
 Sneak through a fog-of-war across a ship-like map of rooms and corridors, lure
 patrolling enemies with thrown boxes and alarm traps, find the key, and survive
-a horde that caps at 10.
+a horde that caps at 8.
 
 ## Controls
 
@@ -24,6 +24,12 @@ The pistol holds **8 rounds** and enemies go down in **3 hits**. When the clip
 empties it reloads from the reserve automatically (or press **R**). Reserve
 rounds are scarce: a few brass ammo pickups sit around the map and respawn after
 a while. The HUD shows `AMMO clip / reserve`, plus `RELOADING` / `EMPTY`.
+
+## Fog of war
+
+There is no distance limit: enemies anywhere on the map are revealed as long as
+the line of sight is clear. Walls, pillars and crates still hide them (and hide
+you), so the room layout matters more than a radius.
 
 ## The key and the locked door
 
@@ -127,7 +133,7 @@ That error means the browser requested `index.wasm` and got a non‑200 response
 | [scripts/main.gd](scripts/main.gd) | Level, environment/lighting, fog layers, HUD |
 | [scripts/player.gd](scripts/player.gd) | Top-down controller, shooting, pick-up/throw, key/door interaction |
 | [scripts/enemy.gd](scripts/enemy.gd) | Investigation/chase/relocate AI |
-| [scripts/game_manager.gd](scripts/game_manager.gd) | Horde spawner (cap 10) |
+| [scripts/game_manager.gd](scripts/game_manager.gd) | Horde spawner (cap 8, fixed room spawns) |
 | [scripts/nav_grid.gd](scripts/nav_grid.gd) | Grid A* pathfinding + corpse blocking + reachability |
 | [scripts/projectile.gd](scripts/projectile.gd) | Pooled lerped ballistic projectiles |
 | [scripts/throwable.gd](scripts/throwable.gd) | Distraction boxes |
@@ -150,6 +156,9 @@ That error means the browser requested `index.wasm` and got a non‑200 response
   Godot import the WAVs if you change the sounds.
 - Web audio may stay silent until the first click/keypress (browser autoplay
   policy). Movement or shooting unlocks it.
+- Thrown boxes that land within ~2.5 m of an alarm trap set it off.
+- Enemies spawn at fixed points in the rooms/hub/alcoves and roam from room to
+  room, pausing at each stop.
 - Web performance: projectiles and sound rings are pooled, ragdoll bursts reuse
   the ring pool instead of spawning particles, glow is disabled under the
   Compatibility renderer, and the camera frames between the player and the

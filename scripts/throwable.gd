@@ -124,6 +124,13 @@ func _on_landed() -> void:
 	state = State.IDLE
 	SoundEmitter.emit(get_tree(), global_position, sound_radius, sound_accuracy)
 	SoundPulse.spawn(global_position, Color(1.0, 0.85, 0.4, 0.65), 4.0, 0.45)
+
+	# A box landing on/near an alarm trap sets it off.
+	for trap in get_tree().get_nodes_in_group("sound_traps"):
+		if not is_instance_valid(trap):
+			continue
+		if trap.global_position.distance_to(global_position) <= 2.5 and trap.has_method("trigger"):
+			trap.trigger()
 	if _sfx != null and _sfx.stream != null:
 		_sfx.pitch_scale = randf_range(0.9, 1.1)
 		_sfx.play()

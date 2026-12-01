@@ -30,6 +30,8 @@ enum State { WANDER, INVESTIGATE, CHASE, RELOCATE }
 
 ## Assigned by the level (a NavGrid instance).
 var nav_grid = null
+## Fixed room/hub points the enemy roams between (assigned by the manager).
+var patrol_points: Array = []
 
 var _player = null
 var _spawn := Vector3.ZERO
@@ -172,8 +174,11 @@ func _physics_process(delta: float) -> void:
 
 	match _state:
 		State.WANDER:
-			wish = _wander_dir(delta)
-			_path = PackedVector3Array()
+			var direct := _wander_dir(delta)
+			_repath_to(_wander_target, delta)
+			wish = _follow_path()
+			if wish == Vector3.ZERO:
+				wish = direct
 			speed = wander_speed
 		State.INVESTIGATE:
 			_investigate_timer -= delta
@@ -383,20 +388,38 @@ func _flat_direction_to(target: Vector3) -> Vector3:
 # --- Wandering ---------------------------------------------------------------
 
 func _wander_dir(delta: float) -> Vector3:
-	_wander_wait -= delta
 	var to_target: Vector3 = _wander_target - global_position
 	to_target.y = 0.0
-	if to_target.length() < 1.0 or _wander_wait <= 0.0:
-		_pick_wander_target()
-		_wander_wait = randf_range(1.5, 4.5)
-		to_target = _wander_target - global_position
-		to_target.y = 0.0
+	if to_target.length() < 1.2:
+		# Pause at the destination, then head for another room.
+		_wander_wait -= delta
+		if _wander_wait <= 0.0:
+			_pick_wander_target()
+			_wander_wait = randf_range(1.5, 3.5)
+			to_target = _wander_target - global_position
+			to_target.y = 0.0
+		else:
+			return Vector3.ZERO
 	if to_target.length_squared() < 0.0001:
 		return Vector3.ZERO
 	return to_target.normalized()
 
 
 func _pick_wander_target() -> void:
+	if not patrol_points.is_empty():
+		var candidates: Array = []
+		for p in patrol_points:
+			var point: Vector3 = p
+			if point.distance_to(global_position) < 6.0:
+				continue
+			if nav_grid != null:
+				var cell = nav_grid.world_to_cell(point)
+				if nav_grid.is_solid(cell) or not nav_grid.is_reachable_cell(cell):
+					continue
+			candidates.append(point)
+		if not candidates.is_empty():
+			_wander_target = candidates[randi() % candidates.size()]
+			return
 	_wander_target = _spawn + Vector3(
 		randf_range(-wander_radius, wander_radius),
 		0.0,
