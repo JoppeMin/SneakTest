@@ -12,10 +12,18 @@ a horde that caps at 10.
 | **WASD** | Move (screen-aligned) |
 | **Mouse** | Aim (the gun points at the pointer; shots fly to the cursor) |
 | **Left click** | Shoot |
+| **R** | Reload (8-round clip) |
 | **E** | Pick up / drop a box, or open the locked door |
 | **Right click** | Throw the held box toward the cursor |
 | **Shift** | Run (fast, loud) |
 | **C** | Sneak (slow, silent) |
+
+## Ammo
+
+The pistol holds **8 rounds** and enemies go down in **3 hits**. When the clip
+empties it reloads from the reserve automatically (or press **R**). Reserve
+rounds are scarce: a few brass ammo pickups sit around the map and respawn after
+a while. The HUD shows `AMMO clip / reserve`, plus `RELOADING` / `EMPTY`.
 
 ## The key and the locked door
 
@@ -124,6 +132,7 @@ That error means the browser requested `index.wasm` and got a non‑200 response
 | [scripts/projectile.gd](scripts/projectile.gd) | Pooled lerped ballistic projectiles |
 | [scripts/throwable.gd](scripts/throwable.gd) | Distraction boxes |
 | [scripts/sound_trap.gd](scripts/sound_trap.gd) | Loud alarm traps |
+| [scripts/ammo.gd](scripts/ammo.gd) | Scarce, respawning ammo pickups |
 | [scripts/sound_emitter.gd](scripts/sound_emitter.gd) | Modular sound-cue broadcaster |
 | [scripts/sound_pulse.gd](scripts/sound_pulse.gd) | Pooled expanding sound rings (shared shader) |
 | [scripts/key.gd](scripts/key.gd) | Floating key pickup |

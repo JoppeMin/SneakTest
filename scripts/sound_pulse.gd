@@ -27,8 +27,8 @@ var _cursor := 0
 func _ready() -> void:
 	active_pool = self
 	_mesh = TorusMesh.new()
-	_mesh.inner_radius = 0.55
-	_mesh.outer_radius = 0.72
+	_mesh.inner_radius = 0.64
+	_mesh.outer_radius = 0.665
 	_mesh.rings = 24
 	_mesh.ring_segments = 8
 

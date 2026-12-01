@@ -15,7 +15,7 @@ enum State { WANDER, INVESTIGATE, CHASE, RELOCATE }
 @export var wander_speed := 2.4
 @export var investigate_speed := 3.6
 @export var chase_speed := 5.8
-@export var sight_range := 11.0
+@export var sight_range := 9.0
 @export var contact_range := 1.25
 @export var contact_damage := 20.0
 @export var wander_radius := 9.0

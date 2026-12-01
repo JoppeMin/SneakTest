@@ -7,9 +7,9 @@ extends StaticBody3D
 const SoundEmitter := preload("res://scripts/sound_emitter.gd")
 const SoundPulse := preload("res://scripts/sound_pulse.gd")
 
-@export var sound_radius := 24.0
+@export var sound_radius := 40.0
 @export var sound_accuracy := 0.6
-@export var trigger_radius := 1.5
+@export var trigger_radius := 2.0
 @export var cooldown := 6.0
 
 var _cooldown := 0.0
@@ -51,8 +51,8 @@ func _ready() -> void:
 	if stream != null:
 		_sfx.stream = stream
 	_sfx.volume_db = -2.0
-	_sfx.unit_size = 12.0
-	_sfx.max_distance = 45.0
+	_sfx.unit_size = 18.0
+	_sfx.max_distance = 60.0
 	_sfx.attenuation_model = AudioStreamPlayer3D.ATTENUATION_INVERSE_DISTANCE
 	add_child(_sfx)
 
@@ -79,7 +79,7 @@ func _trigger() -> void:
 	_cooldown = cooldown
 	_flash = 1.0
 	SoundEmitter.emit(get_tree(), global_position, sound_radius, sound_accuracy)
-	SoundPulse.spawn(global_position, Color(1.0, 0.45, 0.15, 0.8), 6.0, 0.6)
+	SoundPulse.spawn(global_position, Color(1.0, 0.45, 0.15, 0.8), 10.0, 0.7)
 	if _sfx != null and _sfx.stream != null:
 		_sfx.pitch_scale = randf_range(0.95, 1.05)
 		_sfx.play()

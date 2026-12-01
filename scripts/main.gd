@@ -14,6 +14,7 @@ const SoundTrapScript := preload("res://scripts/sound_trap.gd")
 const NavGridScript := preload("res://scripts/nav_grid.gd")
 const KeyScript := preload("res://scripts/key.gd")
 const DoorScript := preload("res://scripts/door.gd")
+const AmmoScript := preload("res://scripts/ammo.gd")
 
 # --- Tuning ------------------------------------------------------------------
 
@@ -30,7 +31,7 @@ const SMOKE_ALBEDO := Color(0.5, 0.55, 0.6)
 const CAMERA_OFFSET := Vector3(0.0, 17.0, 6.0)
 const ARENA_HALF := 30.0
 ## How far the player can see enemies (on top of line of sight).
-const VISION_RANGE := 14.0
+const VISION_RANGE := 9.0
 
 var _player = null
 var _camera: Camera3D
@@ -45,6 +46,7 @@ var _nav_obstacles: Array = []
 var _health_bar: ProgressBar
 var _death_label: Label
 var _key_label: Label
+var _ammo_label: Label
 
 
 func _ready() -> void:
@@ -343,6 +345,18 @@ func _build_level() -> void:
 	for spot in trap_spots:
 		_make_trap(spot)
 
+	# Scarce ammo pickups (they respawn after a while).
+	var ammo_spots := [
+		Vector3(-8.0, 0.55, 20.0),
+		Vector3(8.0, 0.55, -20.0),
+		Vector3(-20.0, 0.55, 8.0),
+		Vector3(23.0, 0.55, 5.0),
+	]
+	for spot in ammo_spots:
+		var ammo = AmmoScript.new()
+		ammo.position = spot
+		add_child(ammo)
+
 	# Key in the north room; the locked door seals the east room.
 	var key = KeyScript.new()
 	key.position = Vector3(0.0, 0.9, -23.0)
@@ -353,7 +367,7 @@ func _build_level() -> void:
 	add_child(door)
 
 	# Instruction signs near the spawn (south room).
-	_make_label(Vector3(-10.0, 3.0, 25.0), "WASD move   |   Shift run   |   C sneak")
+	_make_label(Vector3(-10.0, 3.0, 25.0), "WASD move   |   Shift run   |   C sneak   |   R reload")
 	_make_label(Vector3(-8.0, 2.4, 27.0), "Mouse aim   |   Left click shoot")
 	_make_label(Vector3(-6.0, 1.9, 23.0), "E pick up box / Right-click throw\nShoot traps or throw boxes to lure enemies.")
 	_make_label(Vector3(-4.0, 1.5, 26.0), "Find the key in the north room -> open the east door.")
@@ -458,6 +472,14 @@ func _setup_hud() -> void:
 	_key_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	layer.add_child(_key_label)
 
+	_ammo_label = Label.new()
+	_ammo_label.text = ""
+	_ammo_label.add_theme_font_size_override("font_size", 22)
+	_ammo_label.add_theme_color_override("font_color", Color(0.95, 0.85, 0.55))
+	_ammo_label.position = Vector2(24.0, 86.0)
+	_ammo_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	layer.add_child(_ammo_label)
+
 
 func _update_hud() -> void:
 	if _player == null:
@@ -469,6 +491,13 @@ func _update_hud() -> void:
 		_death_label.text = "YOU DIED" if _player.is_dead else ""
 	if _key_label != null:
 		_key_label.text = "KEY: carried" if _player.has_key else ""
+	if _ammo_label != null:
+		var ammo_text := "AMMO %d / %d" % [_player.clip, _player.reserve]
+		if _player.reloading:
+			ammo_text += "   RELOADING"
+		elif _player.clip <= 0 and _player.reserve <= 0:
+			ammo_text += "   EMPTY"
+		_ammo_label.text = ammo_text
 
 
 # --- Helpers -----------------------------------------------------------------

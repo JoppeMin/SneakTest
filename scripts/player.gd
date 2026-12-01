@@ -25,6 +25,10 @@ const SoundEmitter := preload("res://scripts/sound_emitter.gd")
 @export var max_health := 100.0
 @export var shot_damage := 30.0
 @export var pickup_range := 2.6
+@export var clip_size := 8
+@export var reserve_start := 16
+@export var max_reserve := 40
+@export var reload_time := 1.15
 
 ## Horizontal aim direction (unit vector on the XZ plane).
 var aim_dir := Vector3(0.0, 0.0, -1.0)
@@ -37,6 +41,11 @@ var is_dead := false
 var has_key := false
 
 var _camera: Camera3D
+var clip := 8
+var reserve := 16
+var reloading := false
+var _reload_timer := 0.0
+var _dry_fire := 0.0
 var _last_shot := -10.0
 var _move_vel := Vector3.ZERO
 var _knockback := Vector3.ZERO
@@ -62,6 +71,7 @@ var _vision_spot: SpotLight3D
 
 var _footstep_sfx: AudioStreamPlayer
 var _gunshot_sfx: AudioStreamPlayer
+var _reload_sfx: AudioStreamPlayer
 var _step_dist := 0.0
 
 signal fired(origin: Vector3, direction: Vector3, noise: float)
@@ -72,6 +82,8 @@ func _ready() -> void:
 	collision_layer = 2
 	collision_mask = 3
 	health = max_health
+	clip = clip_size
+	reserve = reserve_start
 	_spawn_position = global_position
 	_build_body()
 	_build_gun()
@@ -156,7 +168,7 @@ func _build_lantern() -> void:
 	_lantern.position = Vector3(0.0, 1.7, 0.0)
 	_lantern.light_color = Color(1.0, 0.92, 0.80)
 	_lantern.light_energy = 3.5
-	_lantern.omni_range = 10.0
+	_lantern.omni_range = 8.0
 	_lantern.shadow_enabled = false
 	_lantern.light_volumetric_fog_energy = 1.6
 	add_child(_lantern)
@@ -169,8 +181,8 @@ func _build_lantern() -> void:
 	_vision_spot.rotation_degrees = Vector3(-90.0, 0.0, 0.0)
 	_vision_spot.light_color = Color(1.0, 0.90, 0.75)
 	_vision_spot.light_energy = 4.0
-	_vision_spot.spot_range = 15.0
-	_vision_spot.spot_angle = 55.0
+	_vision_spot.spot_range = 10.0
+	_vision_spot.spot_angle = 45.0
 	_vision_spot.spot_angle_attenuation = 1.0
 	_vision_spot.shadow_enabled = false
 	_vision_spot.light_volumetric_fog_energy = 2.0
@@ -191,8 +203,16 @@ func _build_audio() -> void:
 	_gunshot_sfx.volume_db = -6.0
 	add_child(_gunshot_sfx)
 
+	_reload_sfx = AudioStreamPlayer.new()
+	var reload_stream := load("res://audio/throw_impact.wav")
+	if reload_stream != null:
+		_reload_sfx.stream = reload_stream
+	_reload_sfx.volume_db = -12.0
+	add_child(_reload_sfx)
+
 
 func _physics_process(delta: float) -> void:
+	_update_reload(delta)
 	if is_dead:
 		_update_death(delta)
 		return
@@ -335,6 +355,8 @@ func _play_footstep(running: bool) -> void:
 # --- Interaction -------------------------------------------------------------
 
 func _handle_interaction() -> void:
+	if Input.is_action_just_pressed("reload"):
+		_start_reload()
 	if Input.is_action_just_pressed("interact"):
 		var door = _nearest_door()
 		if door != null:
@@ -406,6 +428,15 @@ func consume_key() -> void:
 # --- Combat ------------------------------------------------------------------
 
 func _try_shoot() -> void:
+	if is_dead or reloading:
+		return
+	if clip <= 0:
+		if reserve > 0:
+			_start_reload()
+		elif _dry_fire <= 0.0:
+			_dry_fire = 0.35
+			_play_dry_fire()
+		return
 	var now := Time.get_ticks_msec() / 1000.0
 	if now - _last_shot < fire_rate:
 		return
@@ -440,6 +471,53 @@ func _shoot() -> void:
 	_shot_noise = 0.4
 	noise_radius = maxf(noise_radius, 20.0)
 	fired.emit(muzzle, dir, 20.0)
+	clip -= 1
+	if clip <= 0:
+		_start_reload()
+
+
+func _start_reload() -> void:
+	if reloading or clip >= clip_size or reserve <= 0:
+		return
+	reloading = true
+	_reload_timer = reload_time
+
+
+func _update_reload(delta: float) -> void:
+	_dry_fire = maxf(_dry_fire - delta, 0.0)
+	if not reloading:
+		return
+	_reload_timer -= delta
+	if _reload_timer > 0.0:
+		return
+	reloading = false
+	var need := clip_size - clip
+	var take := mini(need, reserve)
+	clip += take
+	reserve -= take
+	_play_reload()
+
+
+func give_ammo(amount: int) -> void:
+	reserve = mini(max_reserve, reserve + amount)
+	if clip <= 0 and reserve > 0 and not reloading:
+		_start_reload()
+
+
+func _play_reload() -> void:
+	if _reload_sfx == null or _reload_sfx.stream == null:
+		return
+	_reload_sfx.pitch_scale = randf_range(1.4, 1.6)
+	_reload_sfx.volume_db = -12.0
+	_reload_sfx.play()
+
+
+func _play_dry_fire() -> void:
+	if _reload_sfx == null or _reload_sfx.stream == null:
+		return
+	_reload_sfx.pitch_scale = 2.0
+	_reload_sfx.volume_db = -22.0
+	_reload_sfx.play()
 
 
 func _resolve_shot_target() -> Vector3:
@@ -574,6 +652,9 @@ func _die() -> void:
 func _respawn() -> void:
 	is_dead = false
 	health = max_health
+	clip = clip_size
+	reloading = false
+	_reload_timer = 0.0
 	global_position = _spawn_position
 	velocity = Vector3.ZERO
 	_move_vel = Vector3.ZERO
