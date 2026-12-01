@@ -1,0 +1,8 @@
+# Normalize EOL for all files that Git considers text files.
+* text=auto eol=lf
+
+# Web export binaries must stay as real binary files. Do not send them through
+# Git LFS: GitHub Pages does not fetch LFS objects and would serve a pointer
+# instead of the file (which breaks Godot's web loader).
+*.wasm binary -filter
+*.pck binary -filter

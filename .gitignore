@@ -1,0 +1,11 @@
+# Godot 4+ specific ignores
+.godot/
+/android/
+
+# Local/CI web build output (the committed Pages build lives in docs/)
+/build/
+
+# Python bytecode from tools/
+__pycache__/
+*.pyc
+
