@@ -1,0 +1,222 @@
+class_name CAConfig
+extends RefCounted
+
+## ===========================================================================
+## CAPSULE ARENA — balance configuration
+## Every tunable number lives here. Behaviour lives in the scripts.
+## ===========================================================================
+
+## Logical camera viewport. The world is much larger and scrolls under it.
+const ARENA := {
+	"width": 960.0,
+	"height": 620.0,
+}
+
+## The map the flock and the enemies roam.
+const WORLD := {
+	"width": 2400.0,
+	"height": 1600.0,
+	"center": Vector2(1200.0, 800.0),
+	"margin": 140.0,
+}
+
+const CAMERA := {
+	"follow_speed": 3.2,
+}
+
+## Classic Reynolds boids: every fighter steers by separation, alignment and
+## cohesion, plus a shared wander goal and a weak role-rank preference
+## (melee front, mages middle, rangers back).
+const FLOCK := {
+	"neighbor_radius": 100.0,
+	"separation_radius": 34.0,
+	"separation_weight": 1.8,
+	"alignment_weight": 1.0,
+	"cohesion_weight": 0.9,
+	"seek_weight": 1.4,
+	"role_weight": 1.0,
+	"role_gain": 1.5,
+	"boundary_weight": 2.5,
+	"boundary_margin": 140.0,
+	"max_force_mult": 2.6,
+	"min_cruise_fraction": 0.6,
+	"arrive_radius": 110.0,
+	"goal_min_distance": 600.0,
+	"goal_timeout": 14.0,
+}
+
+## No starting coins: the first capsule is free while the inventory is empty.
+const START := {
+	"coins": 0,
+}
+
+const CAPSULE := {
+	"base_price": 20,
+	"price_step": 0.5,
+	"bulk_count": 10,
+	"level_rates": {1: 70, 2: 20, 3: 5, 4: 4, 5: 1},
+}
+
+## Ground pickups. Every enemy drops a coin; a small fraction also drops a
+## run-only stat boost. Characters collect both with a generous radius.
+const PICKUPS := {
+	"max": 400,
+	"coin_radius": 54.0,
+	"coin_attract_radius": 400.0,
+	"coin_weight": 2.2,
+	"stat_drop_chance": 0.05,
+	"stat_radius": 52.0,
+	"stat_weight": 2.6,
+	"stats": {
+		"damage": {"label": "DMG", "amount": 0.10, "color": Color(1.0, 0.42, 0.42)},
+		"attack_speed": {"label": "ATK SPD", "amount": 0.08, "color": Color(1.0, 0.69, 0.40)},
+		"move": {"label": "MOVE", "amount": 0.08, "color": Color(0.50, 0.83, 1.0)},
+		"crit": {"label": "CRIT", "amount": 0.02, "color": Color(0.79, 0.65, 1.0)},
+		"armor": {"label": "ARMOR", "amount": 0.05, "color": Color(0.62, 1.0, 0.54)},
+	},
+}
+
+const TEAM := {
+	"max_field": 5,
+	"revive_time": 10.0,
+}
+
+const COMBAT := {
+	"crit_mult": 1.75,
+}
+
+## Diminishing per-level scaling: 1 + step * (level - 1) ^ exp
+const LEVEL := {
+	"max": 10,
+	"power_step": 0.30,
+	"power_exp": 0.80,
+	"hp_step": 0.28,
+	"hp_exp": 0.80,
+	"as_step": 0.10,
+	"as_exp": 0.85,
+	"crit_step": 0.015,
+	"move_step": 0.04,
+}
+
+const ROLES := {
+	"melee": {
+		"name": "Melee", "glyph": "M", "color": Color(1.0, 0.42, 0.42),
+		"hp": 150.0, "damage": 11.0, "interval": 0.90, "range": 48.0, "move": 62.0, "crit": 0.05,
+		"rank": 50.0,
+		"projectile": "", "projectile_speed": 0.0, "skill1": "stomp", "skill3": "rage",
+	},
+	"mage": {
+		"name": "Mage", "glyph": "A", "color": Color(0.56, 0.61, 1.0),
+		"hp": 80.0, "damage": 24.0, "interval": 1.55, "range": 240.0, "move": 54.0, "crit": 0.08,
+		"rank": 4.0,
+		"projectile": "orb", "projectile_speed": 360.0, "skill1": "fireball", "skill3": "heal",
+	},
+	"ranger": {
+		"name": "Ranger", "glyph": "R", "color": Color(0.36, 0.95, 0.66),
+		"hp": 95.0, "damage": 9.0, "interval": 0.72, "range": 280.0, "move": 66.0, "crit": 0.10,
+		"rank": -46.0,
+		"projectile": "arrow", "projectile_speed": 560.0, "skill1": "triple", "skill3": "volley",
+	},
+}
+
+const RACES := {
+	"human": {
+		"name": "Human", "glyph": "H", "color": Color(0.50, 0.83, 1.0),
+		"desc": "+25% attack speed",
+		"attack_speed": 1.25, "cooldown": 1.0, "damage": 1.0, "damage_taken": 1.0,
+	},
+	"elf": {
+		"name": "Elf", "glyph": "E", "color": Color(0.62, 1.0, 0.54),
+		"desc": "+25% cooldown recovery",
+		"attack_speed": 1.0, "cooldown": 1.25, "damage": 1.0, "damage_taken": 1.0,
+	},
+	"orc": {
+		"name": "Orc", "glyph": "O", "color": Color(1.0, 0.69, 0.40),
+		"desc": "+20% damage",
+		"attack_speed": 1.0, "cooldown": 1.0, "damage": 1.2, "damage_taken": 1.0,
+	},
+	"dwarf": {
+		"name": "Dwarf", "glyph": "D", "color": Color(0.79, 0.65, 1.0),
+		"desc": "+20% damage resistance",
+		"attack_speed": 1.0, "cooldown": 1.0, "damage": 1.0, "damage_taken": 0.8,
+	},
+}
+
+const SKILLS := {
+	"stomp": {
+		"name": "Stomp", "min_level": 1, "cooldown": 5.0,
+		"radius": 84.0, "damage_mult": 2.0,
+	},
+	"rage": {
+		"name": "Rage", "min_level": 3, "cooldown": 10.0,
+		"duration": 5.0, "crit_bonus": 0.50,
+	},
+	"fireball": {
+		"name": "Fireball", "min_level": 1, "cooldown": 10.0,
+		"radius": 64.0, "damage_mult": 3.0, "speed": 330.0,
+	},
+	"heal": {
+		"name": "Heal", "min_level": 3, "cooldown": 20.0,
+		"radius": 170.0, "heal_pct": 0.25,
+	},
+	"triple": {
+		"name": "Triple Shot", "min_level": 1, "cooldown": 8.0,
+		"arrows": 3, "spread": 0.22, "damage_mult": 0.8, "speed": 460.0,
+	},
+	"volley": {
+		"name": "Volley Command", "min_level": 3, "cooldown": 15.0,
+		"duration": 5.0, "attack_speed_mult": 2.0,
+	},
+}
+
+const ENEMIES := {
+	"wave_time": 18.0,
+	"first_spawn_delay": 2.5,
+
+	"base_hp": 28.0,
+	"hp_growth": 1.10,
+	"base_damage": 7.0,
+	"damage_growth": 1.12,
+	"base_speed": 34.0,
+	"speed_growth": 1.012,
+	"base_coin": 2.0,
+	"coin_growth": 1.30,
+
+	"base_spawn_interval": 2.0,
+	"spawn_interval_min": 0.35,
+	"spawn_interval_decay": 0.12,
+	"spawn_count_every": 7,
+	"max_active": 220,
+
+	"attack_range": 30.0,
+	"attack_interval": 0.9,
+
+	"types": {
+		"grunt": {
+			"weight": 100.0, "hp_mult": 1.0, "dmg_mult": 1.0, "speed_mult": 1.0,
+			"coin_mult": 1.0, "radius": 13.0, "shape": "circle", "color": Color(1.0, 0.37, 0.43),
+		},
+		"runner": {
+			"weight": 42.0, "hp_mult": 0.6, "dmg_mult": 0.85, "speed_mult": 1.55,
+			"coin_mult": 0.9, "radius": 10.0, "shape": "triangle", "color": Color(1.0, 0.82, 0.40),
+		},
+		"brute": {
+			"weight": 18.0, "hp_mult": 3.2, "dmg_mult": 1.7, "speed_mult": 0.7,
+			"coin_mult": 2.6, "radius": 20.0, "shape": "square", "color": Color(0.69, 0.42, 1.0),
+		},
+	},
+}
+
+const ECONOMY := {
+	## Every new best wave adds this much permanent coin income multiplier.
+	"money_mult_per_wave": 0.06,
+}
+
+const PROJECTILES := {
+	"max": 400,
+}
+
+const FX := {
+	"max_damage_texts": 50,
+	"max_effects": 80,
+}

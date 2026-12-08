@@ -1,571 +1,2195 @@
-extends Node3D
+extends Control
 
-## Test level for the top-down controller.
+## Capsule Arena — Godot rewrite.
 ##
-## Sets up:
-##   - a dark arena with a top-down camera,
-##   - traditional fog + a dark volumetric "fog of war" layer,
-##   - a lighter animated volumetric smoke layer that reacts to movement,
-##   - the player (with a gun and a lantern) and a handful of enemies.
+## States:
+##   PREP      — buy/open capsules, merge, field a team, then Start Run.
+##   RUNNING   — the team fights automatically; enemies spawn; game over on a wipe.
+##   GAMEOVER  — spawning stops, everyone is benched, the run wave resets on the
+##               next Start Run, and the best wave permanently boosts coin income.
 
-const PlayerScene := preload("res://scenes/player.tscn")
-const ThrowableScript := preload("res://scripts/throwable.gd")
-const SoundTrapScript := preload("res://scripts/sound_trap.gd")
-const NavGridScript := preload("res://scripts/nav_grid.gd")
-const KeyScript := preload("res://scripts/key.gd")
-const DoorScript := preload("res://scripts/door.gd")
-const AmmoScript := preload("res://scripts/ammo.gd")
+enum State { PREP, RUNNING, GAMEOVER }
 
-# --- Tuning ------------------------------------------------------------------
+const MAX_FIELD := 5
 
-# Traditional fog is the cheap way to hide distant things (fog of war).
-const TRADITIONAL_FOG_DENSITY := 0.045
-const TRADITIONAL_FOG_COLOR := Color(0.02, 0.025, 0.04)
-# Primary volumetric layer: dark.
-const WAR_FOG_DENSITY := 0.04
-const WAR_FOG_ALBEDO := Color(0.03, 0.035, 0.06)
-# Secondary volumetric layer: lighter + animated.
-const SMOKE_DENSITY := 0.03
-const SMOKE_ALBEDO := Color(0.5, 0.55, 0.6)
+# --- run / meta state -------------------------------------------------------
+var state: State = State.PREP
+var coins := int(CAConfig.START["coins"])
+var capsules_bought := 0
+var capsules_ready := false
+var free_capsule_ready := true
+var pending := {}
 
-const CAMERA_OFFSET := Vector3(0.0, 17.0, 6.0)
-const ARENA_HALF := 30.0
-## The fog-of-war is effectively infinite: enemies are revealed across the map
-## as long as nothing solid (wall / pillar / crate) blocks the line of sight.
-const VISION_RANGE := 200.0
+var field: Array[CAFighter] = []
+var inventory := {}
+var enemies: Array[CAEnemy] = []
+var projectiles: Array = []
+var effects: Array = []
+var damage_texts: Array = []
+var buffs := {"rage_until": 0.0, "volley_until": 0.0}
 
-var _player = null
-var _camera: Camera3D
-var _camera_focus := Vector3.ZERO
-var _visibility_tick := 0
-var _smoke_mat: ShaderMaterial
-var _volumetric_available := true
-var _shot_pulse := 0.0
-var _shot_pos := Vector3.ZERO
-var _nav = null
-var _nav_obstacles: Array = []
-var _health_bar: ProgressBar
-var _death_label: Label
-var _key_label: Label
-var _ammo_label: Label
+# --- run pickups / boosts ---------------------------------------------------
+var pickups: Array = []
+var run_buffs := {"damage": 0.0, "attack_speed": 0.0, "move": 0.0, "crit": 0.0, "armor": 0.0}
+
+# --- flocking / camera ------------------------------------------------------
+var camera_center := Vector2.ZERO
+var flock_center := Vector2.ZERO
+var flock_heading := Vector2(0.0, -1.0)
+var flock_goal := Vector2.ZERO
+var flock_goal_timer := 0.0
+var last_party_center := Vector2.ZERO
+
+var auto_merge := false
+var time := 0.0
+var wave := 0
+var kills := 0
+var spawn_timer := 0.0
+var next_id := 1
+var best_wave := 0
+var money_mult := 1.0
+
+var selected_field_id := -1
+var selected_inv_key := ""
+
+var skills := {}
+var enemy_grid := {}
+
+var ui_timer := 0.0
+var merge_timer := 0.0
+var field_dirty := true
+var inv_dirty := true
+var detail_dirty := true
+var status_override := ""
+var status_timer := 0.0
+var gameover_wave := 0
+
+# --- UI references ----------------------------------------------------------
+var arena: CAArenaView
+var capsule_visual: CACapsuleVisual
+var field_box: HBoxContainer
+var inv_box: VBoxContainer
+var field_cards: Array[CAFieldCard] = []
+
+var detail_content: VBoxContainer
+var detail_hint: Label
+var detail_avatar: CAAvatar
+var detail_name: Label
+var detail_sub: Label
+var detail_values := {}
+var detail_skill1: Label
+var detail_skill2: Label
+var btn_bench: Button
+var btn_field: Button
+var btn_merge: Button
+
+var btn_buy: Button
+var btn_buy10: Button
+var btn_open: Button
+var _free_style: StyleBoxFlat
+var _free_hover: StyleBoxFlat
+var _free_pressed: StyleBoxFlat
+var btn_start_run: Button
+
+var lbl_coins: Label
+var lbl_wave: Label
+var lbl_kills: Label
+var lbl_team: Label
+var lbl_money: Label
+var lbl_best: Label
+var lbl_phase: Label
+var lbl_status: Label
+var lbl_field_count: Label
+var lbl_inv_count: Label
+var lbl_capsule_count: Label
+var lbl_price: Label
+var auto_merge_check: CheckButton
+
+var gameover_overlay: Control
+var gameover_body: Label
+var result_overlay: Control
+var result_avatar: CAAvatar
+var result_name: Label
+var result_race: Label
+var result_skill: Label
+var btn_result_add: Button
+var new_game_dialog: ConfirmationDialog
 
 
 func _ready() -> void:
-	_setup_cursor()
-	_setup_environment()
-	_setup_camera()
-	_build_level()
-	_build_nav_grid()
-	_setup_fog()
-	_spawn_player()
-	_setup_hud()
-	$GameManager.setup(_player, _nav, self)
+	skills = CASkills.all()
+	theme = CAUi.make_theme()
+	_build_ui()
+	_refresh_money_mult()
+	_reset_flock()
+	_refresh_ui()
+	set_process(true)
 
 
 func _process(delta: float) -> void:
+	_tick(delta)
+
+
+# ===========================================================================
+#  UI construction
+# ===========================================================================
+func _label(text: String, font_size: int, color: Color) -> Label:
+	var label := Label.new()
+	label.text = text
+	label.add_theme_font_size_override("font_size", font_size)
+	label.add_theme_color_override("font_color", color)
+	return label
+
+
+func _button(text: String, callback: Callable) -> Button:
+	var button := Button.new()
+	button.text = text
+	button.pressed.connect(callback)
+	return button
+
+
+func _make_stat(parent: HBoxContainer, caption: String) -> Label:
+	var box := VBoxContainer.new()
+	box.add_theme_constant_override("separation", 0)
+	box.add_child(_label(caption, 10, CAUi.MUTED))
+	var value := _label("0", 18, CAUi.TEXT)
+	box.add_child(value)
+	parent.add_child(box)
+	return value
+
+
+func _build_ui() -> void:
+	var margin := MarginContainer.new()
+	margin.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	margin.add_theme_constant_override("margin_left", 14)
+	margin.add_theme_constant_override("margin_right", 14)
+	margin.add_theme_constant_override("margin_top", 14)
+	margin.add_theme_constant_override("margin_bottom", 14)
+	add_child(margin)
+
+	var root_box := VBoxContainer.new()
+	root_box.add_theme_constant_override("separation", 10)
+	margin.add_child(root_box)
+
+	# ---- top bar ----------------------------------------------------------
+	var top_panel := PanelContainer.new()
+	root_box.add_child(top_panel)
+	var top_h := HBoxContainer.new()
+	top_h.add_theme_constant_override("separation", 16)
+	top_panel.add_child(top_h)
+
+	var brand_box := HBoxContainer.new()
+	brand_box.add_theme_constant_override("separation", 4)
+	brand_box.add_child(_label("CAPSULE", 20, CAUi.TEXT))
+	brand_box.add_child(_label("ARENA", 20, CAUi.ACCENT))
+	top_h.add_child(brand_box)
+
+	var spacer := Control.new()
+	spacer.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	top_h.add_child(spacer)
+
+	var stats := HBoxContainer.new()
+	stats.add_theme_constant_override("separation", 18)
+	lbl_coins = _make_stat(stats, "COINS")
+	lbl_wave = _make_stat(stats, "WAVE")
+	lbl_kills = _make_stat(stats, "KILLS")
+	lbl_team = _make_stat(stats, "TEAM")
+	lbl_money = _make_stat(stats, "MONEY")
+	lbl_best = _make_stat(stats, "BEST")
+	top_h.add_child(stats)
+
+	auto_merge_check = CheckButton.new()
+	auto_merge_check.text = "Auto-merge"
+	auto_merge_check.button_pressed = auto_merge
+	auto_merge_check.toggled.connect(_on_auto_merge_toggled)
+	top_h.add_child(auto_merge_check)
+
+	var new_game_btn := _button("New Game", _on_new_game)
+	top_h.add_child(new_game_btn)
+
+	_build_status_strip(root_box)
+
+	# ---- middle: arena + side --------------------------------------------
+	var mid := HBoxContainer.new()
+	mid.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	root_box.add_child(mid)
+
+	var arena_panel := PanelContainer.new()
+	arena_panel.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	arena_panel.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	mid.add_child(arena_panel)
+
+	arena = CAArenaView.new()
+	arena.game = self
+	arena.custom_minimum_size = Vector2(400, 260)
+	arena_panel.add_child(arena)
+
+	var side := VBoxContainer.new()
+	side.custom_minimum_size = Vector2(336, 0)
+	side.add_theme_constant_override("separation", 8)
+	mid.add_child(side)
+
+	_build_capsule_panel(side)
+	_build_detail_panel(side)
+
+	# ---- roster ----------------------------------------------------------
+	var roster := HBoxContainer.new()
+	roster.custom_minimum_size = Vector2(0, 212)
+	roster.add_theme_constant_override("separation", 10)
+	root_box.add_child(roster)
+
+	var field_panel := PanelContainer.new()
+	field_panel.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	roster.add_child(field_panel)
+	var field_v := VBoxContainer.new()
+	field_panel.add_child(field_v)
+	var field_header := HBoxContainer.new()
+	field_v.add_child(field_header)
+	field_header.add_child(_label("FIELD", 12, CAUi.MUTED))
+	lbl_field_count = _label("0 / 10", 12, CAUi.TEXT)
+	lbl_field_count.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	lbl_field_count.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+	field_header.add_child(lbl_field_count)
+	field_box = HBoxContainer.new()
+	field_box.add_theme_constant_override("separation", 6)
+	field_box.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	field_v.add_child(field_box)
+
+	var inv_panel := PanelContainer.new()
+	inv_panel.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	roster.add_child(inv_panel)
+	var inv_v := VBoxContainer.new()
+	inv_panel.add_child(inv_v)
+	var inv_header := HBoxContainer.new()
+	inv_v.add_child(inv_header)
+	inv_header.add_child(_label("INVENTORY", 12, CAUi.MUTED))
+	lbl_inv_count = _label("0", 12, CAUi.TEXT)
+	lbl_inv_count.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	lbl_inv_count.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+	inv_header.add_child(lbl_inv_count)
+	var scroll := ScrollContainer.new()
+	scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	inv_v.add_child(scroll)
+	inv_box = VBoxContainer.new()
+	inv_box.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	scroll.add_child(inv_box)
+
+	_build_overlays()
+
+
+func _build_capsule_panel(side: VBoxContainer) -> void:
+	var panel := PanelContainer.new()
+	side.add_child(panel)
+	var box := VBoxContainer.new()
+	box.add_theme_constant_override("separation", 6)
+	panel.add_child(box)
+
+	box.add_child(_label("CAPSULE MACHINE", 12, CAUi.MUTED))
+
+	capsule_visual = CACapsuleVisual.new()
+	box.add_child(capsule_visual)
+
+	_free_style = CAUi.style_panel(CAUi.GOLD, Color(1.0, 0.93, 0.6), 9, 8)
+	_free_hover = CAUi.style_panel(Color(1.0, 0.89, 0.5), Color(1.0, 0.96, 0.75), 9, 8)
+	_free_pressed = CAUi.style_panel(Color(0.9, 0.7, 0.28), Color(1.0, 0.93, 0.6), 9, 8)
+
+	var buy_row := HBoxContainer.new()
+	buy_row.add_theme_constant_override("separation", 6)
+	box.add_child(buy_row)
+
+	btn_buy = _button("BUY · 20", _on_buy_pressed)
+	btn_buy.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	buy_row.add_child(btn_buy)
+
+	btn_buy10 = _button("BUY 10 · 200", _on_buy10_pressed)
+	btn_buy10.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	buy_row.add_child(btn_buy10)
+
+	btn_open = _button("OPEN CAPSULE", _on_open_pressed)
+	btn_open.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	btn_open.visible = false
+	box.add_child(btn_open)
+
+	var meta := HBoxContainer.new()
+	box.add_child(meta)
+	lbl_capsule_count = _label("Bought 0", 11, CAUi.MUTED)
+	meta.add_child(lbl_capsule_count)
+	var meta_spacer := Control.new()
+	meta_spacer.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	meta.add_child(meta_spacer)
+	lbl_price = _label("Next 20", 11, CAUi.MUTED)
+	meta.add_child(lbl_price)
+
+	var hint := _label("Lv 1–5 drops: 70 / 20 / 5 / 4 / 1%. Duplicates merge.", 10, CAUi.MUTED)
+	hint.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	box.add_child(hint)
+
+
+func _build_detail_panel(side: VBoxContainer) -> void:
+	var panel := PanelContainer.new()
+	panel.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	side.add_child(panel)
+	var box := VBoxContainer.new()
+	panel.add_child(box)
+
+	box.add_child(_label("CHARACTER", 12, CAUi.MUTED))
+
+	detail_hint = _label("Select a character from the field or the inventory.", 11, CAUi.MUTED)
+	detail_hint.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	box.add_child(detail_hint)
+
+	detail_content = VBoxContainer.new()
+	detail_content.add_theme_constant_override("separation", 6)
+	detail_content.visible = false
+	box.add_child(detail_content)
+
+	var header := HBoxContainer.new()
+	header.add_theme_constant_override("separation", 10)
+	detail_content.add_child(header)
+
+	detail_avatar = CAAvatar.new()
+	detail_avatar.custom_minimum_size = Vector2(64, 64)
+	header.add_child(detail_avatar)
+
+	var header_info := VBoxContainer.new()
+	header_info.add_theme_constant_override("separation", 0)
+	header_info.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	header.add_child(header_info)
+	detail_name = _label("", 17, CAUi.TEXT)
+	header_info.add_child(detail_name)
+	detail_sub = _label("", 11, CAUi.MUTED)
+	detail_sub.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	header_info.add_child(detail_sub)
+
+	var grid := GridContainer.new()
+	grid.columns = 4
+	grid.add_theme_constant_override("h_separation", 10)
+	grid.add_theme_constant_override("v_separation", 3)
+	detail_content.add_child(grid)
+	var stat_defs := [
+		["HP", "HP"], ["DMG", "DMG"], ["ATK", "ATK"],
+		["CRIT", "CRIT"], ["RNG", "RNG"], ["MOV", "MOV"],
+	]
+	for pair in stat_defs:
+		var caption := _label(String(pair[0]), 10, CAUi.MUTED)
+		grid.add_child(caption)
+		var value := _label("-", 11, CAUi.TEXT)
+		value.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		grid.add_child(value)
+		detail_values[String(pair[1])] = value
+
+	detail_skill1 = _label("", 11, CAUi.MUTED)
+	detail_skill1.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	detail_content.add_child(detail_skill1)
+	detail_skill2 = _label("", 11, CAUi.MUTED)
+	detail_skill2.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	detail_skill2.visible = false
+	detail_content.add_child(detail_skill2)
+
+	var actions := HBoxContainer.new()
+	actions.add_theme_constant_override("separation", 6)
+	detail_content.add_child(actions)
+	btn_bench = _button("Bench", _on_bench_selected)
+	btn_bench.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	actions.add_child(btn_bench)
+	btn_field = _button("Field one", _on_field_selected)
+	btn_field.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	btn_field.visible = false
+	actions.add_child(btn_field)
+	btn_merge = _button("Merge", _on_merge_selected)
+	btn_merge.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	actions.add_child(btn_merge)
+
+
+func _build_status_strip(parent: VBoxContainer) -> void:
+	var panel := PanelContainer.new()
+	parent.add_child(panel)
+	var h := HBoxContainer.new()
+	h.add_theme_constant_override("separation", 10)
+	panel.add_child(h)
+
+	lbl_phase = _label("PREP", 12, CAUi.ACCENT)
+	lbl_phase.custom_minimum_size = Vector2(78, 0)
+	h.add_child(lbl_phase)
+
+	lbl_status = _label("", 11, CAUi.MUTED)
+	lbl_status.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	lbl_status.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	h.add_child(lbl_status)
+
+	btn_start_run = _button("START RUN", _on_start_run)
+	btn_start_run.custom_minimum_size = Vector2(150, 0)
+	h.add_child(btn_start_run)
+
+
+func _build_overlays() -> void:
+	# game over
+	gameover_overlay = Control.new()
+	gameover_overlay.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	gameover_overlay.mouse_filter = Control.MOUSE_FILTER_STOP
+	gameover_overlay.visible = false
+	add_child(gameover_overlay)
+
+	var dim := ColorRect.new()
+	dim.color = Color(0.0, 0.0, 0.0, 0.72)
+	dim.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	dim.mouse_filter = Control.MOUSE_FILTER_STOP
+	gameover_overlay.add_child(dim)
+
+	var center := CenterContainer.new()
+	center.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	gameover_overlay.add_child(center)
+
+	var panel := PanelContainer.new()
+	panel.custom_minimum_size = Vector2(540, 0)
+	center.add_child(panel)
+	var box := VBoxContainer.new()
+	box.add_theme_constant_override("separation", 10)
+	panel.add_child(box)
+
+	var title := _label("RUN OVER", 30, CAUi.RED)
+	title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	box.add_child(title)
+
+	gameover_body = _label("", 13, CAUi.MUTED)
+	gameover_body.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	gameover_body.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	box.add_child(gameover_body)
+
+	var cont := _button("CONTINUE TO PREP", _on_continue)
+	cont.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	box.add_child(cont)
+
+	# capsule result
+	result_overlay = Control.new()
+	result_overlay.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	result_overlay.mouse_filter = Control.MOUSE_FILTER_STOP
+	result_overlay.visible = false
+	add_child(result_overlay)
+
+	var result_dim := ColorRect.new()
+	result_dim.color = Color(0.0, 0.0, 0.0, 0.72)
+	result_dim.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	result_dim.mouse_filter = Control.MOUSE_FILTER_STOP
+	result_overlay.add_child(result_dim)
+
+	var result_center := CenterContainer.new()
+	result_center.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	result_overlay.add_child(result_center)
+
+	var result_panel := PanelContainer.new()
+	result_panel.custom_minimum_size = Vector2(420, 0)
+	result_center.add_child(result_panel)
+	var result_box := VBoxContainer.new()
+	result_box.add_theme_constant_override("separation", 8)
+	result_panel.add_child(result_box)
+
+	var kicker := _label("CAPSULE OPENED", 10, CAUi.ACCENT)
+	kicker.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	result_box.add_child(kicker)
+
+	result_avatar = CAAvatar.new()
+	result_avatar.custom_minimum_size = Vector2(84, 84)
+	result_avatar.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+	result_box.add_child(result_avatar)
+
+	result_name = _label("", 20, CAUi.TEXT)
+	result_name.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	result_box.add_child(result_name)
+
+	result_race = _label("", 12, CAUi.MUTED)
+	result_race.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	result_box.add_child(result_race)
+
+	result_skill = _label("", 12, CAUi.MUTED)
+	result_skill.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	result_skill.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	result_box.add_child(result_skill)
+
+	var result_actions := HBoxContainer.new()
+	result_actions.add_theme_constant_override("separation", 6)
+	result_box.add_child(result_actions)
+	btn_result_add = _button("Add to field", _on_result_add)
+	btn_result_add.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	result_actions.add_child(btn_result_add)
+	var bench_btn := _button("Send to inventory", _on_result_bench)
+	bench_btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	result_actions.add_child(bench_btn)
+
+	# new game confirm
+	new_game_dialog = ConfirmationDialog.new()
+	new_game_dialog.title = "New Game"
+	new_game_dialog.dialog_text = "Reset the whole session?\nCoins, roster, best wave and money multiplier will be cleared."
+	new_game_dialog.ok_button_text = "Reset"
+	new_game_dialog.cancel_button_text = "Cancel"
+	new_game_dialog.confirmed.connect(_on_reset_confirmed)
+	add_child(new_game_dialog)
+
+
+# ===========================================================================
+#  Tick
+# ===========================================================================
+func _tick(delta: float) -> void:
+	status_timer = maxf(0.0, status_timer - delta)
+	if status_timer <= 0.0:
+		status_override = ""
+
+	if state == State.RUNNING:
+		_tick_run(delta)
+
 	_update_camera(delta)
-	_update_smoke(delta)
-	_visibility_tick += 1
-	if _visibility_tick % 2 == 0:
-		_update_visibility()
-	_update_hud()
+
+	_update_effects(delta)
+	_update_damage_texts(delta)
+
+	if state != State.GAMEOVER:
+		merge_timer -= delta
+		if merge_timer <= 0.0:
+			merge_timer = 0.25
+			if auto_merge:
+				_auto_merge_step()
+
+	_update_ui(delta)
 
 
-func _setup_cursor() -> void:
-	Input.set_default_cursor_shape(Input.CURSOR_CROSS)
+func _tick_run(delta: float) -> void:
+	time += delta
+
+	var w := int(floor(time / float(CAConfig.ENEMIES["wave_time"])))
+	if w != wave:
+		wave = w
+		if wave > best_wave:
+			best_wave = wave
+			_refresh_money_mult()
+
+	_update_spawns(delta)
+	_update_fighters(delta)
+	_update_enemies(delta)
+	_build_enemy_grid()
+	_update_projectiles(delta)
+	_collect_pickups()
+	_check_gameover()
 
 
-# --- Environment -------------------------------------------------------------
-
-func _setup_environment() -> void:
-	# Volumetric fog (and FogVolumes) only exist in the Forward+ / Mobile
-	# renderers. The Web platform is Compatibility-only, so detect that and
-	# fall back to traditional fog + the script-side fog-of-war visibility.
-	_volumetric_available = RenderingServer.get_rendering_device() != null
-
-	var world_env := WorldEnvironment.new()
-	world_env.name = "WorldEnvironment"
-	var env := Environment.new()
-
-	env.background_mode = Environment.BG_COLOR
-	env.background_color = Color(0.02, 0.024, 0.038)
-
-	env.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
-	env.ambient_light_color = Color(0.16, 0.20, 0.30)
-	env.ambient_light_energy = 0.16
-
-	# Traditional fog hides the distance and is very cheap. It works in every
-	# renderer, including Compatibility (Web).
-	env.fog_enabled = true
-	env.fog_light_color = TRADITIONAL_FOG_COLOR
-	env.fog_density = TRADITIONAL_FOG_DENSITY
-	env.fog_sky_affect = 1.0
-	env.fog_sun_scatter = 0.0
-	env.fog_aerial_perspective = 0.0
-
-	# Volumetric fog must be enabled for FogVolumes to render. Keep the global
-	# density at 0 and let the two FogVolumes provide the actual fog.
-	if _volumetric_available:
-		env.volumetric_fog_enabled = true
-		env.volumetric_fog_density = 0.0
-		env.volumetric_fog_albedo = Color(0.55, 0.60, 0.68)
-		env.volumetric_fog_emission = Color(0.0, 0.0, 0.0)
-		env.volumetric_fog_emission_energy = 0.0
-		env.volumetric_fog_gi_inject = 0.0
-		env.volumetric_fog_anisotropy = 0.2
-		env.volumetric_fog_length = 48.0
-		env.volumetric_fog_detail_spread = 2.0
-		env.volumetric_fog_ambient_inject = 0.0
-		env.volumetric_fog_sky_affect = 0.0
-		env.volumetric_fog_temporal_reprojection_enabled = true
-		env.volumetric_fog_temporal_reprojection_amount = 0.85
-
-	# Glow is a full-screen post-process; skip it on the Compatibility/Web
-	# renderer where fill rate is the bottleneck.
-	env.glow_enabled = _volumetric_available
-	env.glow_intensity = 0.6
-	env.glow_bloom = 0.15
-	env.glow_hdr_threshold = 0.9
-
-	env.tonemap_mode = Environment.TONE_MAPPER_FILMIC
-	env.tonemap_exposure = 1.1
-
-	world_env.environment = env
-	add_child(world_env)
-
-	# A very dim, shadowless fill light so silhouettes have a little shape.
-	var sun := DirectionalLight3D.new()
-	sun.name = "FillLight"
-	sun.rotation_degrees = Vector3(-60.0, -40.0, 0.0)
-	sun.light_color = Color(0.6, 0.7, 1.0)
-	sun.light_energy = 0.20
-	sun.shadow_enabled = false
-	sun.light_volumetric_fog_energy = 0.0
-	add_child(sun)
+# ===========================================================================
+#  Economy / capsule
+# ===========================================================================
+func _capsule_price_at(index: int) -> int:
+	return int(CAConfig.CAPSULE["base_price"]) + int(floor(float(index) * float(CAConfig.CAPSULE["price_step"])))
 
 
-func _setup_camera() -> void:
-	_camera = Camera3D.new()
-	_camera.name = "TopDownCamera"
-	_camera.fov = 70.0
-	_camera.near = 0.1
-	_camera.far = 220.0
-	_camera.current = true
-	add_child(_camera)
-	_camera.global_position = Vector3(0.0, CAMERA_OFFSET.y, 23.0 + CAMERA_OFFSET.z)
+func _capsule_price() -> int:
+	if _free_capsule_active():
+		return 0
+	return _capsule_price_at(capsules_bought)
+
+
+func _free_capsule_active() -> bool:
+	return free_capsule_ready and inventory.is_empty() and _capsule_available()
+
+
+func _capsule_price_10() -> int:
+	var total := 0
+	for i in range(int(CAConfig.CAPSULE["bulk_count"])):
+		total += _capsule_price_at(capsules_bought + i)
+	return total
+
+
+func _capsule_available() -> bool:
+	return state == State.PREP or state == State.RUNNING
+
+
+func _roll_capsule_level() -> int:
+	var rates: Dictionary = CAConfig.CAPSULE["level_rates"]
+	var total := 0
+	for level in rates:
+		total += int(rates[level])
+	if total <= 0:
+		return 1
+	var roll := randi_range(1, total)
+	var cumulative := 0
+	for level in rates:
+		cumulative += int(rates[level])
+		if roll <= cumulative:
+			return int(level)
+	return 1
+
+
+func _roll_capsule() -> Dictionary:
+	var roles: Array = CAConfig.ROLES.keys()
+	var races: Array = CAConfig.RACES.keys()
+	return {
+		"role": String(roles[randi_range(0, roles.size() - 1)]),
+		"race": String(races[randi_range(0, races.size() - 1)]),
+		"level": _roll_capsule_level(),
+	}
+
+
+func _refresh_money_mult() -> void:
+	money_mult = 1.0 + float(best_wave) * float(CAConfig.ECONOMY["money_mult_per_wave"])
+
+
+func _on_buy_pressed() -> void:
+	if not _capsule_available():
+		return
+	if capsules_ready or not pending.is_empty():
+		return
+	var free := _free_capsule_active()
+	var price := _capsule_price()
+	if coins < price:
+		_flash_status("Not enough coins.")
+		return
+	coins -= price
+	if free:
+		free_capsule_ready = false
+	capsules_bought += 1
+	capsules_ready = true
+	_refresh_ui()
+
+
+func _on_buy10_pressed() -> void:
+	if not _capsule_available():
+		return
+	if capsules_ready or not pending.is_empty():
+		return
+	var total := _capsule_price_10()
+	if coins < total:
+		_flash_status("Not enough coins for 10 capsules.")
+		return
+	coins -= total
+	var best_level := 0
+	var best_role := ""
+	for i in range(int(CAConfig.CAPSULE["bulk_count"])):
+		var rolled := _roll_capsule()
+		capsules_bought += 1
+		_inventory_add(String(rolled["role"]), String(rolled["race"]), int(rolled["level"]), 1)
+		if int(rolled["level"]) > best_level:
+			best_level = int(rolled["level"])
+			best_role = String(rolled["role"])
+	if best_level >= 3:
+		_flash_status("10 opened — best Lv %d %s!" % [best_level, String(CAConfig.ROLES[best_role]["name"])])
+	else:
+		_flash_status("10 capsules opened into the inventory.")
+	_refresh_ui()
+
+
+func _on_open_pressed() -> void:
+	if not _capsule_available() or not capsules_ready:
+		return
+	capsules_ready = false
+	pending = _roll_capsule()
+	_show_result()
+	_refresh_ui()
+
+
+func _show_result() -> void:
+	if pending.is_empty():
+		return
+	var role := String(pending["role"])
+	var race := String(pending["race"])
+	var level := int(pending["level"])
+	var role_data: Dictionary = CAConfig.ROLES[role]
+	var race_data: Dictionary = CAConfig.RACES[race]
+	result_avatar.set_unit(role, race, level)
+	result_name.text = String(role_data["name"])
+	result_race.text = "%s · Level %d · %s" % [String(race_data["name"]), level, String(race_data["desc"])]
+	result_race.add_theme_color_override("font_color", CAUi.level_color(level))
+	var s1 := String(role_data["skill1"])
+	var s3 := String(role_data["skill3"])
+	if level >= 3:
+		result_skill.text = "Skills: %s + %s" % [String(CAConfig.SKILLS[s1]["name"]), String(CAConfig.SKILLS[s3]["name"])]
+	else:
+		result_skill.text = "Skill: %s · level 3 adds %s" % [String(CAConfig.SKILLS[s1]["name"]), String(CAConfig.SKILLS[s3]["name"])]
+	btn_result_add.disabled = state != State.PREP or field.size() >= MAX_FIELD
+	result_overlay.visible = true
+
+
+func _on_result_add() -> void:
+	if pending.is_empty():
+		return
+	if state != State.PREP:
+		_flash_status("Cannot add to field during a run — send to inventory.")
+		return
+	if field.size() >= MAX_FIELD:
+		_flash_status("Field is full — send this one to the inventory.")
+		return
+	var role := String(pending["role"])
+	var race := String(pending["race"])
+	var level := int(pending["level"])
+	pending = {}
+	var fighter := _make_fighter(role, race, level, _random_central_pos())
+	field.append(fighter)
+	selected_field_id = fighter.id
+	selected_inv_key = ""
+	field_dirty = true
+	detail_dirty = true
+	result_overlay.visible = false
+	_refresh_ui()
+
+
+func _on_result_bench() -> void:
+	if pending.is_empty():
+		return
+	_inventory_add(String(pending["role"]), String(pending["race"]), int(pending["level"]), 1)
+	pending = {}
+	result_overlay.visible = false
+	_refresh_ui()
+
+
+# ===========================================================================
+#  Run lifecycle
+# ===========================================================================
+func _on_start_run() -> void:
+	if state != State.PREP:
+		return
+	if field.is_empty():
+		_flash_status("Field at least one character first.")
+		return
+	_start_run()
+
+
+func _start_run() -> void:
+	state = State.RUNNING
+	time = 0.0
+	wave = 0
+	kills = 0
+	spawn_timer = float(CAConfig.ENEMIES["first_spawn_delay"])
+	enemies.clear()
+	projectiles.clear()
+	effects.clear()
+	damage_texts.clear()
+	pickups.clear()
+	_reset_run_buffs()
+	buffs["rage_until"] = 0.0
+	buffs["volley_until"] = 0.0
+	for f in field:
+		f.alive = true
+		f.hp = f.max_hp
+		f.down_timer = 0.0
+		f.attack_timer = randf_range(0.0, 0.3)
+		f.skill1_timer = randf_range(0.0, 1.5)
+		f.skill3_timer = randf_range(0.0, 2.5)
+	_reset_flock()
+	_flash_status("Run started — wave 0.")
+	_refresh_ui()
+
+
+func _check_gameover() -> void:
+	if field.is_empty():
+		_end_run()
+
+
+func _end_run() -> void:
+	if state != State.RUNNING:
+		return
+	state = State.GAMEOVER
+	gameover_wave = wave
+	if wave > best_wave:
+		best_wave = wave
+	_refresh_money_mult()
+
+	spawn_timer = 0.0
+	enemies.clear()
+	projectiles.clear()
+	effects.clear()
+	damage_texts.clear()
+	pickups.clear()
+	_reset_run_buffs()
+
+	if not pending.is_empty():
+		_inventory_add(String(pending["role"]), String(pending["race"]), int(pending["level"]), 1)
+		pending = {}
+	result_overlay.visible = false
+
+	field.clear()
+	selected_field_id = -1
+	selected_inv_key = ""
+	field_dirty = true
+	inv_dirty = true
+	detail_dirty = true
+
+	gameover_body.text = "Reached wave %d · %s kills · Money multiplier x%.2f (best wave %d).\nYour party was wiped out — fallen characters are gone forever. Rebuild from your inventory and capsules." % [
+		gameover_wave,
+		CAUi.format_num(kills),
+		money_mult,
+		best_wave,
+	]
+	status_override = ""
+	status_timer = 0.0
+	gameover_overlay.visible = true
+	_refresh_ui()
+
+
+func _on_continue() -> void:
+	gameover_overlay.visible = false
+	state = State.PREP
+	free_capsule_ready = inventory.is_empty()
+	_flash_status("Prep — rebuild from your inventory and capsules, then Start Run.")
+	_refresh_ui()
+
+
+func _on_new_game() -> void:
+	new_game_dialog.popup_centered(Vector2i(540, 190))
+
+
+func _on_reset_confirmed() -> void:
+	coins = int(CAConfig.START["coins"])
+	capsules_bought = 0
+	capsules_ready = false
+	free_capsule_ready = true
+	pending = {}
+	field.clear()
+	inventory.clear()
+	enemies.clear()
+	projectiles.clear()
+	effects.clear()
+	damage_texts.clear()
+	pickups.clear()
+	_reset_run_buffs()
+	buffs = {"rage_until": 0.0, "volley_until": 0.0}
+	auto_merge = false
+	auto_merge_check.button_pressed = false
+	time = 0.0
+	wave = 0
+	kills = 0
+	spawn_timer = 0.0
+	next_id = 1
+	best_wave = 0
+	money_mult = 1.0
+	selected_field_id = -1
+	selected_inv_key = ""
+	state = State.PREP
+	status_override = ""
+	status_timer = 0.0
+	gameover_overlay.visible = false
+	result_overlay.visible = false
+	_reset_flock()
+	_refresh_ui()
+
+
+# ===========================================================================
+#  Roster / merging
+# ===========================================================================
+func _inv_key(role: String, race: String, level: int) -> String:
+	return "%s|%s|%d" % [role, race, level]
+
+
+func _parse_key(key: String) -> Dictionary:
+	var parts := key.split("|")
+	return {"role": parts[0], "race": parts[1], "level": int(parts[2])}
+
+
+func _inventory_add(role: String, race: String, level: int, amount: int = 1) -> void:
+	var key := _inv_key(role, race, level)
+	inventory[key] = int(inventory.get(key, 0)) + amount
+	if amount > 0:
+		free_capsule_ready = false
+	inv_dirty = true
+
+
+func _inventory_take(key: String, amount: int = 1) -> int:
+	var have := int(inventory.get(key, 0))
+	var take := mini(have, amount)
+	var left := have - take
+	if left > 0:
+		inventory[key] = left
+	else:
+		inventory.erase(key)
+	inv_dirty = true
+	return take
+
+
+func _inv_total() -> int:
+	var total := 0
+	for key in inventory:
+		total += int(inventory[key])
+	return total
+
+
+func _make_fighter(role: String, race: String, level: int, position: Vector2) -> CAFighter:
+	var fighter := CAFighter.new(role, race, level, position)
+	fighter.id = next_id
+	next_id += 1
+	return fighter
+
+
+func _find_fighter(id: int) -> CAFighter:
+	for f in field:
+		if f.id == id:
+			return f
+	return null
+
+
+func _can_merge(role: String, race: String, level: int) -> bool:
+	if level >= int(CAConfig.LEVEL["max"]):
+		return false
+	var total := int(inventory.get(_inv_key(role, race, level), 0))
+	for f in field:
+		if f.role == role and f.race == race and f.level == level:
+			total += 1
+	return total >= 2
+
+
+func _merge_if_possible(role: String, race: String, level: int) -> bool:
+	if level >= int(CAConfig.LEVEL["max"]):
+		return false
+	var key := _inv_key(role, race, level)
+	var field_matches: Array[CAFighter] = []
+	for f in field:
+		if f.role == role and f.race == race and f.level == level:
+			field_matches.append(f)
+	var inv_count := int(inventory.get(key, 0))
+	if field_matches.size() + inv_count < 2:
+		return false
+
+	if field_matches.size() >= 2:
+		var a: CAFighter = field_matches[0]
+		var b: CAFighter = field_matches[1]
+		var pos := a.position
+		field.erase(a)
+		field.erase(b)
+		var merged := _make_fighter(role, race, level + 1, pos)
+		field.append(merged)
+	elif field_matches.size() == 1 and inv_count >= 1:
+		var target: CAFighter = field_matches[0]
+		_inventory_take(key, 1)
+		target.level += 1
+		target.recompute_stats()
+		target.hp = target.max_hp
+	else:
+		_inventory_take(key, 2)
+		_inventory_add(role, race, level + 1, 1)
+
+	field_dirty = true
+	inv_dirty = true
+	detail_dirty = true
+	return true
+
+
+func _auto_merge_step() -> void:
+	if not auto_merge:
+		return
+	var merges := 0
+	while merges < 400:
+		var did := false
+		for level in range(1, int(CAConfig.LEVEL["max"])):
+			for role in CAConfig.ROLES.keys():
+				for race in CAConfig.RACES.keys():
+					if _merge_if_possible(String(role), String(race), level):
+						did = true
+						merges += 1
+						break
+				if did:
+					break
+			if did:
+				break
+		if not did:
+			break
+	if merges > 0:
+		field_dirty = true
+		inv_dirty = true
+		detail_dirty = true
+
+
+func _on_auto_merge_toggled(button_pressed: bool) -> void:
+	auto_merge = button_pressed
+	if auto_merge:
+		_auto_merge_step()
+	_refresh_ui()
+
+
+# ===========================================================================
+#  Field / inventory actions
+# ===========================================================================
+func select_field(id: int) -> void:
+	selected_field_id = id
+	selected_inv_key = ""
+	field_dirty = true
+	detail_dirty = true
+	_refresh_ui()
+
+
+func select_inv_key(key: String) -> void:
+	selected_inv_key = key
+	selected_field_id = -1
+	inv_dirty = true
+	detail_dirty = true
+	_refresh_ui()
+
+
+func _on_bench_selected() -> void:
+	if state != State.PREP or selected_field_id < 0:
+		return
+	var f := _find_fighter(selected_field_id)
+	if f == null:
+		return
+	_inventory_add(f.role, f.race, f.level, 1)
+	field.erase(f)
+	selected_field_id = -1
+	field_dirty = true
+	inv_dirty = true
+	detail_dirty = true
+	_refresh_ui()
+
+
+func _on_field_selected() -> void:
+	if state != State.PREP or selected_inv_key == "":
+		return
+	if field.size() >= MAX_FIELD:
+		_flash_status("Field is full.")
+		return
+	var p := _parse_key(selected_inv_key)
+	if int(inventory.get(selected_inv_key, 0)) <= 0:
+		return
+	_inventory_take(selected_inv_key, 1)
+	var fighter := _make_fighter(String(p["role"]), String(p["race"]), int(p["level"]), _random_central_pos())
+	field.append(fighter)
+	selected_field_id = fighter.id
+	selected_inv_key = ""
+	field_dirty = true
+	inv_dirty = true
+	detail_dirty = true
+	_refresh_ui()
+
+
+func _on_merge_selected() -> void:
+	if state != State.PREP:
+		return
+	if selected_field_id >= 0:
+		var f := _find_fighter(selected_field_id)
+		if f != null:
+			_merge_key(f.role, f.race, f.level)
+	elif selected_inv_key != "":
+		var p := _parse_key(selected_inv_key)
+		_merge_key(String(p["role"]), String(p["race"]), int(p["level"]))
+
+
+func _merge_key(role: String, race: String, level: int) -> void:
+	if state != State.PREP:
+		return
+	if level >= int(CAConfig.LEVEL["max"]):
+		_flash_status("Already max level.")
+		return
+	if not _merge_if_possible(role, race, level):
+		_flash_status("No matching pair.")
+		return
+	_refresh_ui()
+
+
+func _on_inv_row_input(event: InputEvent, key: String) -> void:
+	if event is InputEventMouseButton and event.pressed and event.button_index == MOUSE_BUTTON_LEFT:
+		select_inv_key(key)
+
+
+func _on_inv_field(key: String) -> void:
+	if state != State.PREP:
+		return
+	if field.size() >= MAX_FIELD:
+		_flash_status("Field is full.")
+		return
+	var p := _parse_key(key)
+	if int(inventory.get(key, 0)) <= 0:
+		return
+	_inventory_take(key, 1)
+	var fighter := _make_fighter(String(p["role"]), String(p["race"]), int(p["level"]), _random_central_pos())
+	field.append(fighter)
+	selected_field_id = fighter.id
+	selected_inv_key = ""
+	field_dirty = true
+	inv_dirty = true
+	detail_dirty = true
+	_refresh_ui()
+
+
+func _on_inv_merge(role: String, race: String, level: int) -> void:
+	_merge_key(role, race, level)
+
+
+func _on_arena_click(position: Vector2) -> void:
+	var best: CAFighter = null
+	var best_dist := 26.0 * 26.0
+	for f in field:
+		var distance := f.position.distance_squared_to(position)
+		if distance < best_dist:
+			best_dist = distance
+			best = f
+	if best != null:
+		select_field(best.id)
+	else:
+		selected_field_id = -1
+		selected_inv_key = ""
+		field_dirty = true
+		inv_dirty = true
+		detail_dirty = true
+		_refresh_ui()
+
+
+func _random_central_pos() -> Vector2:
+	var angle := randf() * TAU
+	var radius := sqrt(randf()) * 70.0
+	var center := _party_center()
+	if center == Vector2.ZERO:
+		center = camera_center
+	return center + Vector2(cos(angle), sin(angle)) * radius
+
+
+# ===========================================================================
+#  Simulation — fighters
+# ===========================================================================
+func _update_fighters(delta: float) -> void:
+	var total_speed := 0.0
+	for f in field:
+		total_speed += f.move_speed
+	var team_speed := total_speed / float(field.size()) if not field.is_empty() else 0.0
+	var volley := time < float(buffs["volley_until"])
+	var volley_mult := float(CAConfig.SKILLS["volley"]["attack_speed_mult"]) if volley else 1.0
+	var rage := time < float(buffs["rage_until"])
+
+	for f in field:
+		f.hit_flash = maxf(0.0, f.hit_flash - delta)
+
+		if not f.alive:
+			continue
+
+		f.skill1_timer -= delta * f.cooldown_mult
+		if f.skill3 != "":
+			f.skill3_timer -= delta * f.cooldown_mult
+		f.attack_timer -= delta
+
+		if f.attack_timer <= 0.0:
+			var target: CAEnemy = nearest_enemy(f.position, f.attack_range)
+			if target != null:
+				_perform_attack(f, target, rage)
+				f.attack_timer = f.attack_interval / (1.0 + float(run_buffs["attack_speed"])) / volley_mult
+
+		var skill_1: CASkill = skills.get(f.skill1, null)
+		if skill_1 != null and f.skill1_timer <= 0.0:
+			if skill_1.cast(f, self):
+				f.skill1_timer = skill_1.cooldown
+
+		if f.skill3 != "":
+			var skill_3: CASkill = skills.get(f.skill3, null)
+			if skill_3 != null and f.skill3_timer <= 0.0:
+				if skill_3.cast(f, self):
+					f.skill3_timer = skill_3.cooldown
+
+	_flock(delta, team_speed)
+
+
+func _perform_attack(f: CAFighter, target: CAEnemy, rage: bool) -> void:
+	var role_data: Dictionary = CAConfig.ROLES[f.role]
+	var crit_chance := minf(1.0, f.crit + float(run_buffs["crit"]) + (float(CAConfig.SKILLS["rage"]["crit_bonus"]) if rage else 0.0))
+	var is_crit := randf() < crit_chance
+	var amount := f.damage * (float(CAConfig.COMBAT["crit_mult"]) if is_crit else 1.0)
+
+	if String(role_data["projectile"]) != "":
+		spawn_projectile(f.position, target, {
+			"kind": String(role_data["projectile"]),
+			"damage": amount,
+			"crit": is_crit,
+			"speed": float(role_data["projectile_speed"]),
+			"radius": 6.0,
+			"color": CAUi.role_color(f.role),
+			"owner": f,
+			"homing": true,
+			"life": 1.6,
+		})
+	else:
+		hit_enemy(target, amount, f, is_crit)
+		add_effect("slash", target.position, 26.0, CAUi.role_color(f.role), 0.18)
+
+
+func _reset_flock() -> void:
+	for f in field:
+		f.velocity = Vector2.ZERO
+	flock_center = _party_center()
+	if flock_center == Vector2.ZERO:
+		flock_center = CAConfig.WORLD["center"]
+	last_party_center = flock_center
+	flock_heading = Vector2(0.0, -1.0)
+	camera_center = _clamp_camera(flock_center)
+	_pick_flock_goal()
+
+
+func _party_center() -> Vector2:
+	var living_count := 0
+	var living_center := Vector2.ZERO
+	for f in field:
+		if f.alive:
+			living_count += 1
+			living_center += f.position
+	if living_count > 0:
+		return living_center / float(living_count)
+	if not field.is_empty():
+		var all_center := Vector2.ZERO
+		for f in field:
+			all_center += f.position
+		return all_center / float(field.size())
+	return Vector2.ZERO
+
+
+func _clamp_camera(position: Vector2) -> Vector2:
+	var half := Vector2(float(CAConfig.ARENA["width"]), float(CAConfig.ARENA["height"])) * 0.5
+	return Vector2(
+		clampf(position.x, half.x, float(CAConfig.WORLD["width"]) - half.x),
+		clampf(position.y, half.y, float(CAConfig.WORLD["height"]) - half.y)
+	)
 
 
 func _update_camera(delta: float) -> void:
-	if _player == null or _camera == null:
+	var target := _party_center()
+	if target == Vector2.ZERO:
+		return
+	var blend := 1.0 - exp(-float(CAConfig.CAMERA["follow_speed"]) * delta)
+	camera_center = camera_center.lerp(target, blend)
+	camera_center = _clamp_camera(camera_center)
+
+
+func _pick_flock_goal() -> void:
+	var center := _party_center()
+	if center == Vector2.ZERO:
+		center = CAConfig.WORLD["center"]
+	var margin := float(CAConfig.WORLD["margin"])
+	var width := float(CAConfig.WORLD["width"])
+	var height := float(CAConfig.WORLD["height"])
+	var min_distance := float(CAConfig.FLOCK["goal_min_distance"])
+	for _attempt in range(32):
+		var candidate := Vector2(randf_range(margin, width - margin), randf_range(margin, height - margin))
+		if candidate.distance_to(center) >= min_distance:
+			flock_goal = candidate
+			flock_goal_timer = 0.0
+			return
+	flock_goal = CAConfig.WORLD["center"]
+	flock_goal_timer = 0.0
+
+
+func _update_flock_goal(delta: float) -> void:
+	flock_goal_timer += delta
+	var center := _party_center()
+	if flock_goal_timer >= float(CAConfig.FLOCK["goal_timeout"]):
+		_pick_flock_goal()
+	elif center != Vector2.ZERO and center.distance_to(flock_goal) <= float(CAConfig.FLOCK["arrive_radius"]):
+		_pick_flock_goal()
+
+
+func _steer(desired: Vector2, velocity: Vector2, max_force: float) -> Vector2:
+	var force := desired - velocity
+	if force.length() > max_force:
+		force = force.normalized() * max_force
+	return force
+
+
+func _flock(delta: float, team_speed: float) -> void:
+	if team_speed <= 0.01:
 		return
 
-	# Frame the space between the player and the cursor instead of leading the
-	# camera with velocity (which made the view tilt/rock while moving).
-	var focus: Vector3 = _player.global_position
-	var aim: Vector3 = _player.aim_world
-	var to_aim: Vector3 = aim - focus
-	to_aim.y = 0.0
-	var dist := to_aim.length()
-	if dist > 12.0:
-		to_aim *= 12.0 / dist
-	focus += to_aim * 0.40
-	focus.y = 0.0
-
-	_camera_focus = _camera_focus.lerp(focus, 1.0 - exp(-6.0 * delta))
-	var target: Vector3 = _camera_focus + CAMERA_OFFSET
-	_camera.global_position = _camera.global_position.lerp(target, 1.0 - exp(-8.0 * delta))
-	_camera.look_at(_camera_focus + Vector3(0.0, 1.0, 0.0), Vector3.UP)
-
-
-# --- Fog volumes -------------------------------------------------------------
-
-func _setup_fog() -> void:
-	if not _volumetric_available:
-		# Compatibility (Web): skip FogVolumes/volumetric fog; traditional fog
-		# and the script-side sight checks still give a fog-of-war feel.
+	var living: Array[CAFighter] = []
+	var center := Vector2.ZERO
+	var average_velocity := Vector2.ZERO
+	for f in field:
+		if f.alive:
+			living.append(f)
+			center += f.position
+			average_velocity += f.velocity
+	if living.is_empty():
 		return
+	center /= float(living.size())
+	average_velocity /= float(living.size())
+	flock_center = center
+	last_party_center = center
+	if average_velocity.length() > 0.01:
+		flock_heading = average_velocity.normalized()
+	elif flock_heading.length_squared() < 0.0001:
+		flock_heading = Vector2(0.0, -1.0)
 
-	# Primary layer: dark volumetric fog of war hugging the ground.
-	var war := FogVolume.new()
-	war.name = "WarFog"
-	war.shape = RenderingServer.FOG_VOLUME_SHAPE_BOX
-	war.size = Vector3(72.0, 5.5, 72.0)
-	war.position = Vector3(0.0, 1.5, 0.0)
-	var war_mat := FogMaterial.new()
-	war_mat.density = WAR_FOG_DENSITY
-	war_mat.albedo = WAR_FOG_ALBEDO
-	war_mat.edge_fade = 0.4
-	war_mat.height_falloff = 0.3
-	war.material = war_mat
-	add_child(war)
+	_update_flock_goal(delta)
 
-	# Secondary layer: lighter, animated smoke that reacts to movement.
-	var smoke := FogVolume.new()
-	smoke.name = "DynamicSmoke"
-	smoke.shape = RenderingServer.FOG_VOLUME_SHAPE_BOX
-	smoke.size = Vector3(72.0, 5.0, 72.0)
-	smoke.position = Vector3(0.0, 1.6, 0.0)
-	_smoke_mat = ShaderMaterial.new()
-	_smoke_mat.shader = load("res://shaders/dynamic_fog.gdshader")
-	_smoke_mat.set_shader_parameter("albedo_color", SMOKE_ALBEDO)
-	_smoke_mat.set_shader_parameter("base_density", SMOKE_DENSITY)
-	_smoke_mat.set_shader_parameter("disturb_point", Vector3(0.0, 1.0, 0.0))
-	_smoke_mat.set_shader_parameter("disturb_radius", 4.0)
-	_smoke_mat.set_shader_parameter("disturb_amount", 0.0)
-	smoke.material = _smoke_mat
-	add_child(smoke)
+	var max_speed := team_speed * (1.0 + float(run_buffs["move"]))
+	var max_force := max_speed * float(CAConfig.FLOCK["max_force_mult"])
+	var neighbor_radius := float(CAConfig.FLOCK["neighbor_radius"])
+	var separation_radius := float(CAConfig.FLOCK["separation_radius"])
+	var world_width := float(CAConfig.WORLD["width"])
+	var world_height := float(CAConfig.WORLD["height"])
+	var boundary_margin := float(CAConfig.FLOCK["boundary_margin"])
+	var attract_radius := float(CAConfig.PICKUPS["coin_attract_radius"])
 
-
-func _update_smoke(delta: float) -> void:
-	if _smoke_mat == null or _player == null:
-		return
-	var horizontal_speed: float = Vector2(_player.velocity.x, _player.velocity.z).length()
-	var amount: float = clampf(horizontal_speed / 9.0, 0.0, 1.0)
-
-	_shot_pulse = maxf(_shot_pulse - delta * 2.5, 0.0)
-	var point: Vector3 = _player.global_position + Vector3(0.0, 1.0, 0.0)
-	if _shot_pulse > 0.0:
-		amount = maxf(amount, _shot_pulse)
-		point = _shot_pos
-
-	_smoke_mat.set_shader_parameter("disturb_point", point)
-	_smoke_mat.set_shader_parameter("disturb_amount", amount)
-	_smoke_mat.set_shader_parameter("disturb_radius", 4.0 + 2.5 * amount)
-
-
-func _on_player_fired(origin: Vector3, _direction: Vector3, _noise: float) -> void:
-	_shot_pulse = 1.0
-	_shot_pos = origin
-
-
-# --- Level -------------------------------------------------------------------
-
-func _build_level() -> void:
-	# Ground.
-	_make_box(Vector3(0.0, -0.5, 0.0), Vector3(76.0, 1.0, 76.0), Color(0.20, 0.22, 0.27), "Ground", false)
-
-	# Perimeter hull.
-	var hull := Color(0.17, 0.20, 0.26)
-	var wall := Color(0.23, 0.27, 0.34)
-	_make_box(Vector3(0.0, 2.5, -ARENA_HALF), Vector3(61.0, 5.0, 1.0), hull, "WallNorth")
-	_make_box(Vector3(0.0, 2.5, ARENA_HALF), Vector3(61.0, 5.0, 1.0), hull, "WallSouth")
-	_make_box(Vector3(-ARENA_HALF, 2.5, 0.0), Vector3(1.0, 5.0, 61.0), hull, "WallWest")
-	_make_box(Vector3(ARENA_HALF, 2.5, 0.0), Vector3(1.0, 5.0, 61.0), hull, "WallEast")
-
-	# Central hub ("cafeteria"): 16x16, a 4-wide doorway on each side.
-	_make_box(Vector3(-5.0, 2.5, -8.0), Vector3(6.0, 5.0, 1.0), wall, "HubN_L")
-	_make_box(Vector3(5.0, 2.5, -8.0), Vector3(6.0, 5.0, 1.0), wall, "HubN_R")
-	_make_box(Vector3(-5.0, 2.5, 8.0), Vector3(6.0, 5.0, 1.0), wall, "HubS_L")
-	_make_box(Vector3(5.0, 2.5, 8.0), Vector3(6.0, 5.0, 1.0), wall, "HubS_R")
-	_make_box(Vector3(-8.0, 2.5, -5.0), Vector3(1.0, 5.0, 6.0), wall, "HubW_N")
-	_make_box(Vector3(-8.0, 2.5, 5.0), Vector3(1.0, 5.0, 6.0), wall, "HubW_S")
-	_make_box(Vector3(8.0, 2.5, -5.0), Vector3(1.0, 5.0, 6.0), wall, "HubE_N")
-	_make_box(Vector3(8.0, 2.5, 5.0), Vector3(1.0, 5.0, 6.0), wall, "HubE_S")
-
-	# Four 4-wide corridors radiating from the hub. The north corridor's east
-	# wall and the south corridor's west wall are split to open side alcoves.
-	_make_box(Vector3(-2.5, 2.5, -13.0), Vector3(1.0, 5.0, 10.0), wall, "CorrN_W")
-	_make_box(Vector3(2.5, 2.5, -16.5), Vector3(1.0, 5.0, 3.0), wall, "CorrN_E_N")
-	_make_box(Vector3(2.5, 2.5, -9.5), Vector3(1.0, 5.0, 3.0), wall, "CorrN_E_S")
-	_make_box(Vector3(-2.5, 2.5, 9.5), Vector3(1.0, 5.0, 3.0), wall, "CorrS_W_N")
-	_make_box(Vector3(-2.5, 2.5, 16.5), Vector3(1.0, 5.0, 3.0), wall, "CorrS_W_S")
-	_make_box(Vector3(2.5, 2.5, 13.0), Vector3(1.0, 5.0, 10.0), wall, "CorrS_E")
-	_make_box(Vector3(-13.0, 2.5, -2.5), Vector3(10.0, 5.0, 1.0), wall, "CorrW_N")
-	_make_box(Vector3(-13.0, 2.5, 2.5), Vector3(10.0, 5.0, 1.0), wall, "CorrW_S")
-	_make_box(Vector3(13.0, 2.5, -2.5), Vector3(10.0, 5.0, 1.0), wall, "CorrE_N")
-	_make_box(Vector3(13.0, 2.5, 2.5), Vector3(10.0, 5.0, 1.0), wall, "CorrE_S")
-
-	# Side alcoves branching off the north/south corridors.
-	_make_box(Vector3(6.0, 2.5, -15.0), Vector3(6.0, 5.0, 1.0), wall, "AlcoveNE_N")
-	_make_box(Vector3(6.0, 2.5, -11.0), Vector3(6.0, 5.0, 1.0), wall, "AlcoveNE_S")
-	_make_box(Vector3(9.0, 2.5, -13.0), Vector3(1.0, 5.0, 4.0), wall, "AlcoveNE_E")
-	_make_box(Vector3(-6.0, 2.5, 11.0), Vector3(6.0, 5.0, 1.0), wall, "AlcoveSW_N")
-	_make_box(Vector3(-6.0, 2.5, 15.0), Vector3(6.0, 5.0, 1.0), wall, "AlcoveSW_S")
-	_make_box(Vector3(-9.0, 2.5, 13.0), Vector3(1.0, 5.0, 4.0), wall, "AlcoveSW_W")
-
-	# North room (reactor), south doorway.
-	_make_box(Vector3(-7.0, 2.5, -18.0), Vector3(10.0, 5.0, 1.0), wall, "RoomN_S_L")
-	_make_box(Vector3(7.0, 2.5, -18.0), Vector3(10.0, 5.0, 1.0), wall, "RoomN_S_R")
-	_make_box(Vector3(-12.0, 2.5, -23.5), Vector3(1.0, 5.0, 11.0), wall, "RoomN_W")
-	_make_box(Vector3(12.0, 2.5, -23.5), Vector3(1.0, 5.0, 11.0), wall, "RoomN_E")
-
-	# South room (spawn), north doorway.
-	_make_box(Vector3(-7.0, 2.5, 18.0), Vector3(10.0, 5.0, 1.0), wall, "RoomS_N_L")
-	_make_box(Vector3(7.0, 2.5, 18.0), Vector3(10.0, 5.0, 1.0), wall, "RoomS_N_R")
-	_make_box(Vector3(-12.0, 2.5, 23.5), Vector3(1.0, 5.0, 11.0), wall, "RoomS_W")
-	_make_box(Vector3(12.0, 2.5, 23.5), Vector3(1.0, 5.0, 11.0), wall, "RoomS_E")
-
-	# West room, east doorway.
-	_make_box(Vector3(-18.0, 2.5, -7.0), Vector3(1.0, 5.0, 10.0), wall, "RoomW_E_N")
-	_make_box(Vector3(-18.0, 2.5, 7.0), Vector3(1.0, 5.0, 10.0), wall, "RoomW_E_S")
-	_make_box(Vector3(-23.5, 2.5, -12.0), Vector3(11.0, 5.0, 1.0), wall, "RoomW_N")
-	_make_box(Vector3(-23.5, 2.5, 12.0), Vector3(11.0, 5.0, 1.0), wall, "RoomW_S")
-
-	# East room (locked), west doorway.
-	_make_box(Vector3(18.0, 2.5, -7.0), Vector3(1.0, 5.0, 10.0), wall, "RoomE_W_N")
-	_make_box(Vector3(18.0, 2.5, 7.0), Vector3(1.0, 5.0, 10.0), wall, "RoomE_W_S")
-	_make_box(Vector3(23.5, 2.5, -12.0), Vector3(11.0, 5.0, 1.0), wall, "RoomE_N")
-	_make_box(Vector3(23.5, 2.5, 12.0), Vector3(11.0, 5.0, 1.0), wall, "RoomE_S")
-
-	# Cover in the rooms and hub.
-	var crate := Color(0.36, 0.30, 0.22)
-	_make_box(Vector3(-5.5, 0.75, -5.5), Vector3(2.5, 1.5, 2.5), crate, "CrateHubNW")
-	_make_box(Vector3(5.5, 0.75, 5.5), Vector3(2.5, 1.5, 2.5), crate, "CrateHubSE")
-	_make_box(Vector3(-8.0, 0.75, -22.0), Vector3(3.0, 1.5, 3.0), crate, "CrateN1")
-	_make_box(Vector3(8.0, 0.75, -22.0), Vector3(3.0, 1.5, 3.0), crate, "CrateN2")
-	_make_box(Vector3(-8.0, 0.75, 22.0), Vector3(3.0, 1.5, 3.0), crate, "CrateS1")
-	_make_box(Vector3(8.0, 0.75, 22.0), Vector3(3.0, 1.5, 3.0), crate, "CrateS2")
-	_make_box(Vector3(-23.0, 0.75, -5.0), Vector3(3.0, 1.5, 3.0), crate, "CrateW1")
-	_make_box(Vector3(-23.0, 0.75, 5.0), Vector3(3.0, 1.5, 3.0), crate, "CrateW2")
-	_make_box(Vector3(23.0, 0.75, 0.0), Vector3(3.0, 1.5, 3.0), crate, "CrateE1")
-
-	# Pillars and low boxes to hide behind.
-	var pillar := Color(0.28, 0.31, 0.38)
-	_make_box(Vector3(0.0, 2.5, 0.0), Vector3(2.0, 5.0, 2.0), pillar, "PillarHub")
-	_make_box(Vector3(-6.0, 2.5, -26.0), Vector3(2.0, 5.0, 2.0), pillar, "PillarN1")
-	_make_box(Vector3(6.0, 2.5, -26.0), Vector3(2.0, 5.0, 2.0), pillar, "PillarN2")
-	_make_box(Vector3(-5.0, 2.5, 20.0), Vector3(2.0, 5.0, 2.0), pillar, "PillarS1")
-	_make_box(Vector3(5.0, 2.5, 20.0), Vector3(2.0, 5.0, 2.0), pillar, "PillarS2")
-	_make_box(Vector3(-26.0, 2.5, -6.0), Vector3(2.0, 5.0, 2.0), pillar, "PillarW1")
-	_make_box(Vector3(-26.0, 2.5, 6.0), Vector3(2.0, 5.0, 2.0), pillar, "PillarW2")
-	_make_box(Vector3(26.0, 2.5, -6.0), Vector3(2.0, 5.0, 2.0), pillar, "PillarE1")
-	_make_box(Vector3(26.0, 2.5, 6.0), Vector3(2.0, 5.0, 2.0), pillar, "PillarE2")
-	_make_box(Vector3(0.0, 0.75, -26.0), Vector3(2.4, 1.5, 2.4), crate, "BoxN")
-	_make_box(Vector3(0.0, 0.75, 27.0), Vector3(2.4, 1.5, 2.4), crate, "BoxS")
-	_make_box(Vector3(-26.0, 0.75, 0.0), Vector3(2.4, 1.5, 2.4), crate, "BoxW")
-	_make_box(Vector3(26.0, 0.75, 0.0), Vector3(2.4, 1.5, 2.4), crate, "BoxE")
-
-	# Throwable distraction boxes.
-	var box_spots := [
-		Vector3(-3.0, 0.25, -3.0),
-		Vector3(3.0, 0.25, 3.0),
-		Vector3(0.0, 0.25, -12.0),
-		Vector3(0.0, 0.25, 12.0),
-		Vector3(-12.0, 0.25, 0.0),
-		Vector3(12.0, 0.25, 0.0),
-		Vector3(5.0, 0.25, -23.0),
-		Vector3(-5.0, 0.25, 23.0),
-		Vector3(-23.0, 0.25, 0.0),
-		Vector3(6.0, 0.25, -13.0),
-		Vector3(-6.0, 0.25, 13.0),
-	]
-	for spot in box_spots:
-		_make_throwable(spot)
-
-	# Loud alarm traps (shoot them, or step too close).
-	var trap_spots := [
-		Vector3(0.0, 0.0, -15.0),
-		Vector3(0.0, 0.0, 15.0),
-		Vector3(-15.0, 0.0, 0.0),
-		Vector3(6.0, 0.0, -6.0),
-	]
-	for spot in trap_spots:
-		_make_trap(spot)
-
-	# Scarce ammo pickups (they respawn after a while).
-	var ammo_spots := [
-		Vector3(-8.0, 0.55, 20.0),
-		Vector3(8.0, 0.55, -20.0),
-		Vector3(-20.0, 0.55, 8.0),
-		Vector3(23.0, 0.55, 5.0),
-	]
-	for spot in ammo_spots:
-		var ammo = AmmoScript.new()
-		ammo.position = spot
-		add_child(ammo)
-
-	# Key in the north room; the locked door seals the east room.
-	var key = KeyScript.new()
-	key.position = Vector3(0.0, 0.9, -23.0)
-	add_child(key)
-
-	var door = DoorScript.new()
-	door.position = Vector3(18.0, 2.4, 0.0)
-	add_child(door)
-
-	# Instruction signs near the spawn (south room).
-	_make_label(Vector3(-10.0, 3.0, 25.0), "WASD move   |   Shift run   |   C sneak   |   R reload")
-	_make_label(Vector3(-8.0, 2.4, 27.0), "Mouse aim   |   Left click shoot")
-	_make_label(Vector3(-6.0, 1.9, 23.0), "E pick up box / Right-click throw\nShoot traps or throw boxes to lure enemies.")
-	_make_label(Vector3(-4.0, 1.5, 26.0), "Find the key in the north room -> open the east door.")
-	_make_label(Vector3(-2.0, 1.1, 24.0), "Opening the door is LOUD - be ready to fight or flee.")
-
-
-func _build_nav_grid() -> void:
-	_nav = NavGridScript.new(Vector2(-32.0, -32.0), 64, 64)
-	for obstacle in _nav_obstacles:
-		var center: Vector3 = obstacle["center"]
-		var half: Vector2 = obstacle["half"]
-		_nav.block_rect(center, half, 0.5)
-
-	# Closed doors block navigation until they are opened.
-	for door in get_tree().get_nodes_in_group("doors"):
-		if not is_instance_valid(door):
+	# Pickups: a boost item outranks coins; otherwise target the nearest coin.
+	var pickup_target := Vector2.ZERO
+	var pickup_weight := 0.0
+	var stat_target := Vector2.ZERO
+	var stat_best := INF
+	var coin_target := Vector2.ZERO
+	var coin_best := INF
+	for p in pickups:
+		var pickup_distance := center.distance_squared_to(p["pos"])
+		if pickup_distance > attract_radius * attract_radius:
 			continue
-		door.nav_grid = _nav
-		_nav.block_circle(door.global_position, door.nav_radius)
+		if String(p["kind"]) == "stat":
+			if pickup_distance < stat_best:
+				stat_best = pickup_distance
+				stat_target = p["pos"]
+		elif pickup_distance < coin_best:
+			coin_best = pickup_distance
+			coin_target = p["pos"]
+	if stat_best < INF:
+		pickup_target = stat_target
+		pickup_weight = float(CAConfig.PICKUPS["stat_weight"])
+	elif coin_best < INF:
+		pickup_target = coin_target
+		pickup_weight = float(CAConfig.PICKUPS["coin_weight"])
+
+	var accelerations := {}
+	for f in living:
+		var separation := Vector2.ZERO
+		var alignment := Vector2.ZERO
+		var cohesion := Vector2.ZERO
+		var neighbor_count := 0
+		var separation_count := 0
+		for other in living:
+			if other == f:
+				continue
+			var offset := f.position - other.position
+			var distance := offset.length()
+			if distance > 0.001 and distance < separation_radius:
+				separation += offset / distance
+				separation_count += 1
+			if distance < neighbor_radius:
+				alignment += other.velocity
+				cohesion += other.position
+				neighbor_count += 1
+
+		var acceleration := Vector2.ZERO
+
+		if separation_count > 0:
+			acceleration += _steer(separation.normalized() * max_speed, f.velocity, max_force) * float(CAConfig.FLOCK["separation_weight"])
+
+		if neighbor_count > 0 and alignment.length() > 0.01:
+			acceleration += _steer(alignment.normalized() * max_speed, f.velocity, max_force) * float(CAConfig.FLOCK["alignment_weight"])
+
+		if neighbor_count > 0:
+			var cohesion_target := cohesion / float(neighbor_count)
+			var cohesion_delta := cohesion_target - f.position
+			if cohesion_delta.length() > 0.01:
+				acceleration += _steer(cohesion_delta.normalized() * max_speed, f.velocity, max_force) * float(CAConfig.FLOCK["cohesion_weight"])
+
+		var to_goal := flock_goal - f.position
+		if to_goal.length() > 0.01:
+			acceleration += _steer(to_goal.normalized() * max_speed, f.velocity, max_force) * float(CAConfig.FLOCK["seek_weight"])
+
+		# Ground pickups: gradually bend the flock toward dropped coins/boosts.
+		if pickup_weight > 0.0:
+			var to_pickup := pickup_target - f.position
+			if to_pickup.length() > 2.0:
+				acceleration += _steer(to_pickup.normalized() * max_speed, f.velocity, max_force) * pickup_weight
+
+		# Weak role-rank preference: melee ahead, mages middle, rangers behind.
+		# Match the flock's velocity and add an offset correction, so a ranger
+		# at the back still travels at the party's speed instead of being dragged.
+		var rank := float(CAConfig.ROLES[f.role].get("rank", 0.0))
+		var role_target := flock_center + flock_heading * rank
+		var role_offset := role_target - f.position
+		var role_desired := average_velocity + role_offset * float(CAConfig.FLOCK["role_gain"])
+		role_desired = role_desired.limit_length(max_speed)
+		acceleration += _steer(role_desired, f.velocity, max_force) * float(CAConfig.FLOCK["role_weight"])
+
+		var boundary := Vector2.ZERO
+		if f.position.x < boundary_margin:
+			boundary.x += 1.0
+		elif f.position.x > world_width - boundary_margin:
+			boundary.x -= 1.0
+		if f.position.y < boundary_margin:
+			boundary.y += 1.0
+		elif f.position.y > world_height - boundary_margin:
+			boundary.y -= 1.0
+		if boundary.length() > 0.01:
+			acceleration += _steer(boundary.normalized() * max_speed, f.velocity, max_force) * float(CAConfig.FLOCK["boundary_weight"])
+
+		if acceleration.length() > max_force:
+			acceleration = acceleration.normalized() * max_force
+		accelerations[f.id] = acceleration
+
+	var velocities := {}
+	for f in living:
+		var acceleration: Vector2 = accelerations.get(f.id, Vector2.ZERO)
+		velocities[f.id] = (f.velocity + acceleration * delta).limit_length(max_speed)
+
+	# Cruise floor: keep the party from stalling when opposing steering forces
+	# (goal arrival, coin pull, role corrections) cancel each other out.
+	var flock_direction := flock_heading
+	if pickup_weight > 0.0:
+		var to_pickup_group := pickup_target - center
+		if to_pickup_group.length() > 1.0:
+			flock_direction = to_pickup_group.normalized()
+	else:
+		var to_goal_group := flock_goal - center
+		if to_goal_group.length() > 1.0:
+			flock_direction = to_goal_group.normalized()
+	var average_speed := 0.0
+	for f in living:
+		var speed_vector: Vector2 = velocities[f.id]
+		average_speed += speed_vector.length()
+	average_speed /= float(living.size())
+	var minimum_cruise := max_speed * float(CAConfig.FLOCK["min_cruise_fraction"])
+	if average_speed < minimum_cruise and flock_direction.length_squared() > 0.0001:
+		var boost := flock_direction * (minimum_cruise - average_speed)
+		for f in living:
+			var current: Vector2 = velocities[f.id]
+			velocities[f.id] = (current + boost).limit_length(max_speed)
+
+	for f in living:
+		var velocity: Vector2 = velocities[f.id]
+		if velocity.length() < minimum_cruise:
+			var direction := velocity.normalized() if velocity.length() > 0.001 else flock_direction
+			if direction.length_squared() < 0.0001:
+				direction = flock_heading
+			velocity = direction * minimum_cruise
+		f.velocity = velocity
+		f.position += velocity * delta
+		f.position.x = clampf(f.position.x, 24.0, world_width - 24.0)
+		f.position.y = clampf(f.position.y, 24.0, world_height - 24.0)
 
 
-func _spawn_player() -> void:
-	_player = PlayerScene.instantiate()
-	_player.position = Vector3(0.0, 0.5, 23.0)
-	add_child(_player)
-	_player.aim_world = _player.global_position
-	_camera_focus = _player.global_position
-	_camera.global_position = _camera_focus + CAMERA_OFFSET
-	if _player.has_signal("fired"):
-		_player.fired.connect(_on_player_fired)
-
-
-# --- Fog-of-war visibility & HUD --------------------------------------------
-
-func _update_visibility() -> void:
-	if _player == null:
+# ===========================================================================
+#  Simulation — enemies
+# ===========================================================================
+func _update_spawns(delta: float) -> void:
+	spawn_timer -= delta
+	if spawn_timer > 0.0:
 		return
-	var space := get_world_3d().direct_space_state
-	var eye: Vector3 = _player.global_position + Vector3(0.0, 1.2, 0.0)
-	var player_rid: RID = _player.get_rid()
-
-	for enemy in get_tree().get_nodes_in_group("enemies"):
-		if not is_instance_valid(enemy):
-			continue
-		var target: Vector3 = enemy.global_position + Vector3(0.0, 0.8, 0.0)
-		enemy.visible = _line_of_sight_clear(space, eye, target, player_rid, enemy.get_rid())
-
-	for corpse in get_tree().get_nodes_in_group("corpses"):
-		if not is_instance_valid(corpse):
-			continue
-		var target: Vector3 = corpse.global_position + Vector3(0.0, 0.4, 0.0)
-		corpse.visible = _line_of_sight_clear(space, eye, target, player_rid, corpse.get_rid())
+	var interval := maxf(
+		float(CAConfig.ENEMIES["spawn_interval_min"]),
+		float(CAConfig.ENEMIES["base_spawn_interval"]) / (1.0 + float(wave) * float(CAConfig.ENEMIES["spawn_interval_decay"]))
+	)
+	spawn_timer = interval
+	var count := 1 + int(floor(float(wave) / float(CAConfig.ENEMIES["spawn_count_every"])))
+	for i in range(count):
+		if enemies.size() >= int(CAConfig.ENEMIES["max_active"]):
+			break
+		_spawn_enemy()
 
 
-func _line_of_sight_clear(space: PhysicsDirectSpaceState3D, eye: Vector3, target: Vector3, player_rid: RID, target_rid: RID) -> bool:
-	if eye.distance_to(target) > VISION_RANGE:
-		return false
-	var query := PhysicsRayQueryParameters3D.create(eye, target)
-	query.collision_mask = 1  # world geometry only (actors don't occlude)
-	query.exclude = [player_rid, target_rid]
-	var hit := space.intersect_ray(query)
-	return hit.is_empty()
+func _pick_enemy_type() -> String:
+	var total := 0.0
+	var entries: Array = []
+	for type_id in CAConfig.ENEMIES["types"].keys():
+		var data: Dictionary = CAConfig.ENEMIES["types"][type_id]
+		var weight := float(data["weight"])
+		if type_id == "runner":
+			weight += float(wave) * 1.2
+		elif type_id == "brute":
+			weight += float(wave) * 2.0
+		total += weight
+		entries.append({"id": type_id, "up_to": total})
+	var roll := randf() * total
+	for entry in entries:
+		if roll < float(entry["up_to"]):
+			return String(entry["id"])
+	return "grunt"
 
 
-func _setup_hud() -> void:
-	var layer := CanvasLayer.new()
-	layer.name = "HUD"
-	add_child(layer)
+func _spawn_enemy() -> void:
+	var type_id := _pick_enemy_type()
+	var data: Dictionary = CAConfig.ENEMIES["types"][type_id]
+	var hp := float(CAConfig.ENEMIES["base_hp"]) * pow(float(CAConfig.ENEMIES["hp_growth"]), float(wave)) * float(data["hp_mult"])
+	var damage := float(CAConfig.ENEMIES["base_damage"]) * pow(float(CAConfig.ENEMIES["damage_growth"]), float(wave)) * float(data["dmg_mult"])
+	var speed := float(CAConfig.ENEMIES["base_speed"]) * pow(float(CAConfig.ENEMIES["speed_growth"]), float(wave)) * float(data["speed_mult"])
+	var coin := maxi(1, int(round(float(CAConfig.ENEMIES["base_coin"]) * pow(float(CAConfig.ENEMIES["coin_growth"]), float(wave)) * float(data["coin_mult"]))))
 
-	_health_bar = ProgressBar.new()
-	_health_bar.max_value = 100.0
-	_health_bar.value = 100.0
-	_health_bar.position = Vector2(24.0, 24.0)
-	_health_bar.size = Vector2(280.0, 26.0)
-	_health_bar.show_percentage = false
-	_health_bar.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	var fill := StyleBoxFlat.new()
-	fill.bg_color = Color(0.82, 0.18, 0.18)
-	fill.set_corner_radius_all(4)
-	_health_bar.add_theme_stylebox_override("fill", fill)
-	var background := StyleBoxFlat.new()
-	background.bg_color = Color(0.08, 0.09, 0.12, 0.85)
-	background.set_corner_radius_all(4)
-	_health_bar.add_theme_stylebox_override("background", background)
-	layer.add_child(_health_bar)
+	var center := _party_center()
+	if center == Vector2.ZERO:
+		center = CAConfig.WORLD["center"]
+	var view_radius := Vector2(float(CAConfig.ARENA["width"]), float(CAConfig.ARENA["height"])).length() * 0.5
+	var min_radius := view_radius * 1.12
+	var max_radius := min_radius + 240.0
+	var angle := randf() * TAU
+	var radius := randf_range(min_radius, max_radius)
+	var x := center.x + cos(angle) * radius
+	var y := center.y + sin(angle) * radius
+	x = clampf(x, 30.0, float(CAConfig.WORLD["width"]) - 30.0)
+	y = clampf(y, 30.0, float(CAConfig.WORLD["height"]) - 30.0)
 
-	_death_label = Label.new()
-	_death_label.text = ""
-	_death_label.add_theme_font_size_override("font_size", 72)
-	_death_label.add_theme_color_override("font_color", Color(0.9, 0.2, 0.2))
-	_death_label.set_anchors_preset(Control.PRESET_FULL_RECT)
-	_death_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	_death_label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
-	_death_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	layer.add_child(_death_label)
-
-	_key_label = Label.new()
-	_key_label.text = ""
-	_key_label.add_theme_font_size_override("font_size", 22)
-	_key_label.add_theme_color_override("font_color", Color(1.0, 0.82, 0.25))
-	_key_label.position = Vector2(24.0, 58.0)
-	_key_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	layer.add_child(_key_label)
-
-	_ammo_label = Label.new()
-	_ammo_label.text = ""
-	_ammo_label.add_theme_font_size_override("font_size", 22)
-	_ammo_label.add_theme_color_override("font_color", Color(0.95, 0.85, 0.55))
-	_ammo_label.position = Vector2(24.0, 86.0)
-	_ammo_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	layer.add_child(_ammo_label)
+	var enemy := CAEnemy.new()
+	enemy.id = next_id
+	next_id += 1
+	enemy.type_id = type_id
+	enemy.position = Vector2(x, y)
+	enemy.hp = hp
+	enemy.max_hp = hp
+	enemy.damage = damage
+	enemy.speed = speed
+	enemy.coin = coin
+	enemy.radius = float(data["radius"])
+	enemy.shape = String(data["shape"])
+	enemy.color = data["color"]
+	enemy.jitter = randf() * TAU
+	enemies.append(enemy)
 
 
-func _update_hud() -> void:
-	if _player == null:
+func _update_enemies(delta: float) -> void:
+	var alive_fighters: Array[CAFighter] = []
+	var current_center := Vector2.ZERO
+	for f in field:
+		if f.alive:
+			alive_fighters.append(f)
+			current_center += f.position
+	if not alive_fighters.is_empty():
+		current_center /= float(alive_fighters.size())
+		last_party_center = current_center
+	var fallback := last_party_center
+	if fallback == Vector2.ZERO:
+		fallback = CAConfig.WORLD["center"]
+
+	for e in enemies:
+		e.hit_flash = maxf(0.0, e.hit_flash - delta)
+
+		var target: CAFighter = null
+		var best := INF
+		for f in alive_fighters:
+			var distance := e.position.distance_squared_to(f.position)
+			if distance < best:
+				best = distance
+				target = f
+
+		var target_x := fallback.x
+		var target_y := fallback.y
+		if target != null:
+			target_x = target.position.x
+			target_y = target.position.y
+			var distance := sqrt(best)
+			if distance <= float(CAConfig.ENEMIES["attack_range"]) + e.radius:
+				e.attack_timer -= delta
+				if e.attack_timer <= 0.0:
+					e.attack_timer = float(CAConfig.ENEMIES["attack_interval"])
+					_damage_fighter(target, e.damage)
+				continue
+
+		var angle := atan2(target_y - e.position.y, target_x - e.position.x) + sin(time * 2.0 + e.jitter) * 0.18
+		e.position += Vector2(cos(angle), sin(angle)) * e.speed * delta
+		e.position.x = clampf(e.position.x, 10.0, float(CAConfig.WORLD["width"]) - 10.0)
+		e.position.y = clampf(e.position.y, 10.0, float(CAConfig.WORLD["height"]) - 10.0)
+
+
+func _damage_fighter(f: CAFighter, amount: float) -> void:
+	if not f.alive:
 		return
-	if _health_bar != null:
-		_health_bar.max_value = _player.max_health
-		_health_bar.value = _player.health
-	if _death_label != null:
-		_death_label.text = "YOU DIED" if _player.is_dead else ""
-	if _key_label != null:
-		_key_label.text = "KEY: carried" if _player.has_key else ""
-	if _ammo_label != null:
-		var ammo_text := "AMMO %d / %d" % [_player.clip, _player.reserve]
-		if _player.reloading:
-			ammo_text += "   RELOADING"
-		elif _player.clip <= 0 and _player.reserve <= 0:
-			ammo_text += "   EMPTY"
-		_ammo_label.text = ammo_text
+	var armor := clampf(float(run_buffs["armor"]), 0.0, 0.75)
+	var real := amount * f.damage_taken * (1.0 - armor)
+	f.hp -= real
+	f.hit_flash = 0.12
+	_add_damage_text(f.position + Vector2(0.0, -26.0), str(int(round(real))), Color(1.0, 0.54, 0.54), false)
+	if f.hp <= 0.0:
+		_kill_fighter(f)
 
 
-# --- Helpers -----------------------------------------------------------------
-
-func _make_box(pos: Vector3, size: Vector3, color: Color, box_name: String, blocks_nav := true) -> StaticBody3D:
-	var body := StaticBody3D.new()
-	body.name = box_name
-	body.position = pos
-
-	if blocks_nav:
-		_nav_obstacles.append({"center": pos, "half": Vector2(size.x * 0.5, size.z * 0.5)})
-
-	var collision := CollisionShape3D.new()
-	var shape := BoxShape3D.new()
-	shape.size = size
-	collision.shape = shape
-	body.add_child(collision)
-
-	var mesh := MeshInstance3D.new()
-	var box := BoxMesh.new()
-	box.size = size
-	mesh.mesh = box
-	var mat := StandardMaterial3D.new()
-	mat.albedo_color = color
-	mat.roughness = 0.9
-	mesh.material_override = mat
-	body.add_child(mesh)
-
-	add_child(body)
-	return body
+func _kill_fighter(f: CAFighter) -> void:
+	f.hp = 0.0
+	f.alive = false
+	add_effect("ko", f.position, 30.0, CAUi.RED, 0.7)
+	_add_damage_text(f.position + Vector2(0.0, -32.0), "LOST", CAUi.RED, true)
+	if selected_field_id == f.id:
+		selected_field_id = -1
+	field.erase(f)
+	field_dirty = true
+	inv_dirty = true
+	detail_dirty = true
 
 
-func _make_throwable(pos: Vector3) -> void:
-	var box = ThrowableScript.new()
-	box.position = pos
-	add_child(box)
+# ===========================================================================
+#  Projectiles & combat API
+# ===========================================================================
+func _build_enemy_grid() -> void:
+	enemy_grid.clear()
+	for e in enemies:
+		if e.dead:
+			continue
+		var key := Vector2i(int(e.position.x / 64.0), int(e.position.y / 64.0))
+		if not enemy_grid.has(key):
+			enemy_grid[key] = []
+		enemy_grid[key].append(e)
 
 
-func _make_trap(pos: Vector3) -> void:
-	var trap = SoundTrapScript.new()
-	trap.position = pos
-	add_child(trap)
+func _find_enemy_hit(position: Vector2, radius: float) -> CAEnemy:
+	var cell := Vector2i(int(position.x / 64.0), int(position.y / 64.0))
+	for dx in range(-1, 2):
+		for dy in range(-1, 2):
+			var key := cell + Vector2i(dx, dy)
+			if not enemy_grid.has(key):
+				continue
+			for e in enemy_grid[key]:
+				if e.dead:
+					continue
+				if e.position.distance_to(position) <= radius + e.radius:
+					return e
+	return null
 
 
-func _make_label(pos: Vector3, text: String) -> void:
-	var label := Label3D.new()
-	label.text = text
-	label.font_size = 48
-	label.pixel_size = 0.006
-	label.billboard = BaseMaterial3D.BILLBOARD_ENABLED
-	label.modulate = Color(1.0, 1.0, 1.0)
-	label.outline_size = 14
-	label.position = pos
-	add_child(label)
+func _update_projectiles(delta: float) -> void:
+	for i in range(projectiles.size() - 1, -1, -1):
+		var p: Dictionary = projectiles[i]
+		var position: Vector2 = p["pos"]
+		var velocity: Vector2 = p["vel"]
+		var speed := float(p["speed"])
+
+		if bool(p["homing"]):
+			var target = p["target"]
+			if target != null and not target.dead:
+				var desired: Vector2 = (target.position - position).normalized() * speed
+				velocity = velocity.lerp(desired, minf(1.0, delta * 12.0))
+
+		position += velocity * delta
+		p["pos"] = position
+		p["vel"] = velocity
+		p["life"] = float(p["life"]) - delta
+
+		if float(p["life"]) <= 0.0:
+			if float(p["aoe"]) > 0.0:
+				_explode_projectile(p)
+			projectiles.remove_at(i)
+			continue
+
+		var hit := _find_enemy_hit(position, float(p["radius"]))
+		if hit != null:
+			if float(p["aoe"]) > 0.0:
+				_explode_projectile(p)
+			else:
+				hit_enemy(hit, float(p["damage"]), p["owner"], bool(p["crit"]))
+			projectiles.remove_at(i)
+
+
+func _explode_projectile(p: Dictionary) -> void:
+	var position: Vector2 = p["pos"]
+	var radius := float(p["aoe"])
+	add_effect("burst", position, radius, p["color"], 0.3)
+	for e in enemies.duplicate():
+		if e.dead:
+			continue
+		if e.position.distance_to(position) <= radius + e.radius:
+			hit_enemy(e, float(p["damage"]), p["owner"], bool(p["crit"]))
+
+
+func enemies_in_radius(position: Vector2, radius: float) -> Array:
+	var result: Array = []
+	for e in enemies:
+		if e.dead:
+			continue
+		if e.position.distance_to(position) <= radius:
+			result.append(e)
+	return result
+
+
+func nearest_enemy(position: Vector2, max_distance: float) -> CAEnemy:
+	var best: CAEnemy = null
+	var best_distance := max_distance * max_distance
+	for e in enemies:
+		if e.dead:
+			continue
+		var distance := e.position.distance_squared_to(position)
+		if distance < best_distance:
+			best_distance = distance
+			best = e
+	return best
+
+
+func hit_enemy(enemy: CAEnemy, amount: float, _source, crit: bool) -> void:
+	if enemy == null or enemy.dead:
+		return
+	var real := amount * (1.0 + float(run_buffs["damage"]))
+	enemy.hp -= real
+	enemy.hit_flash = 0.12
+	_add_damage_text(enemy.position + Vector2(0.0, -enemy.radius - 4.0), str(int(round(real))), CAUi.GOLD if crit else CAUi.TEXT, crit)
+	if enemy.hp <= 0.0:
+		_kill_enemy(enemy)
+
+
+func _kill_enemy(enemy: CAEnemy) -> void:
+	if enemy.dead:
+		return
+	enemy.dead = true
+	var gain := int(round(float(enemy.coin) * money_mult))
+	kills += 1
+	_spawn_coin(enemy.position, gain)
+	if randf() < float(CAConfig.PICKUPS["stat_drop_chance"]):
+		_spawn_stat_pickup(enemy.position)
+	add_effect("burst", enemy.position, enemy.radius + 10.0, enemy.color, 0.25)
+	enemies.erase(enemy)
+
+
+func _spawn_coin(position: Vector2, value: int) -> void:
+	if pickups.size() >= int(CAConfig.PICKUPS["max"]):
+		pickups.pop_front()
+	pickups.append({
+		"kind": "coin",
+		"pos": position,
+		"value": value,
+		"stat": "",
+		"color": CAUi.GOLD,
+		"t": 0.0,
+	})
+
+
+func _spawn_stat_pickup(position: Vector2) -> void:
+	var stats: Dictionary = CAConfig.PICKUPS["stats"]
+	var types: Array = stats.keys()
+	var type := String(types[randi_range(0, types.size() - 1)])
+	var data: Dictionary = stats[type]
+	if pickups.size() >= int(CAConfig.PICKUPS["max"]):
+		pickups.pop_front()
+	pickups.append({
+		"kind": "stat",
+		"pos": position + Vector2(randf_range(-8.0, 8.0), randf_range(-8.0, 8.0)),
+		"value": 0,
+		"stat": type,
+		"color": data["color"],
+		"label": String(data["label"]),
+		"t": 0.0,
+	})
+
+
+func _collect_pickups() -> void:
+	if pickups.is_empty():
+		return
+	var living: Array[CAFighter] = []
+	for f in field:
+		if f.alive:
+			living.append(f)
+	if living.is_empty():
+		return
+	for i in range(pickups.size() - 1, -1, -1):
+		var pickup: Dictionary = pickups[i]
+		var pickup_pos: Vector2 = pickup["pos"]
+		var pickup_color: Color = pickup["color"]
+		var is_coin := String(pickup["kind"]) == "coin"
+		var radius := float(CAConfig.PICKUPS["coin_radius"]) if is_coin else float(CAConfig.PICKUPS["stat_radius"])
+		var nearest: CAFighter = null
+		var best := radius * radius
+		for f in living:
+			var distance := f.position.distance_squared_to(pickup_pos)
+			if distance < best:
+				best = distance
+				nearest = f
+		if nearest == null:
+			continue
+		if is_coin:
+			var value := int(pickup["value"])
+			coins += value
+			_add_damage_text(pickup_pos + Vector2(0.0, -14.0), "+" + CAUi.format_num(value), CAUi.GOLD, false)
+			add_effect("ring", pickup_pos, 18.0, CAUi.GOLD, 0.3)
+		else:
+			_apply_stat_pickup(String(pickup["stat"]))
+			_add_damage_text(pickup_pos + Vector2(0.0, -14.0), String(pickup["label"]), pickup_color, true)
+			add_effect("burst", pickup_pos, 24.0, pickup_color, 0.4)
+		pickups.remove_at(i)
+
+
+func _apply_stat_pickup(type: String) -> void:
+	var data: Dictionary = CAConfig.PICKUPS["stats"][type]
+	var amount := float(data["amount"])
+	if type == "armor":
+		run_buffs["armor"] = minf(0.75, float(run_buffs["armor"]) + amount)
+	elif type == "crit":
+		run_buffs["crit"] = minf(0.5, float(run_buffs["crit"]) + amount)
+	else:
+		run_buffs[type] = float(run_buffs[type]) + amount
+	_flash_status("%s +%d%%" % [String(data["label"]), int(round(amount * 100.0))])
+
+
+func _reset_run_buffs() -> void:
+	run_buffs = {"damage": 0.0, "attack_speed": 0.0, "move": 0.0, "crit": 0.0, "armor": 0.0}
+
+
+func spawn_projectile(from: Vector2, target: CAEnemy, opts: Dictionary) -> void:
+	if projectiles.size() >= int(CAConfig.PROJECTILES["max"]):
+		return
+	var speed := float(opts.get("speed", 400.0))
+	var direction := (target.position - from).normalized()
+	if direction == Vector2.ZERO:
+		direction = Vector2.RIGHT
+	projectiles.append({
+		"pos": from,
+		"vel": direction * speed,
+		"speed": speed,
+		"damage": float(opts.get("damage", 1.0)),
+		"crit": bool(opts.get("crit", false)),
+		"kind": String(opts.get("kind", "orb")),
+		"color": opts.get("color", CAUi.TEXT),
+		"radius": float(opts.get("radius", 5.0)),
+		"homing": bool(opts.get("homing", true)),
+		"target": target,
+		"owner": opts.get("owner", null),
+		"aoe": float(opts.get("aoe", 0.0)),
+		"life": float(opts.get("life", 1.6)),
+	})
+
+
+func spawn_projectile_dir(from: Vector2, angle: float, opts: Dictionary) -> void:
+	if projectiles.size() >= int(CAConfig.PROJECTILES["max"]):
+		return
+	var speed := float(opts.get("speed", 400.0))
+	projectiles.append({
+		"pos": from,
+		"vel": Vector2(cos(angle), sin(angle)) * speed,
+		"speed": speed,
+		"damage": float(opts.get("damage", 1.0)),
+		"crit": bool(opts.get("crit", false)),
+		"kind": String(opts.get("kind", "orb")),
+		"color": opts.get("color", CAUi.TEXT),
+		"radius": float(opts.get("radius", 5.0)),
+		"homing": false,
+		"target": null,
+		"owner": opts.get("owner", null),
+		"aoe": float(opts.get("aoe", 0.0)),
+		"life": float(opts.get("life", 1.2)),
+	})
+
+
+func apply_team_buff(buff_id: String, duration: float) -> void:
+	var until := time + duration
+	if buff_id == "rage":
+		buffs["rage_until"] = maxf(float(buffs["rage_until"]), until)
+	elif buff_id == "volley":
+		buffs["volley_until"] = maxf(float(buffs["volley_until"]), until)
+
+
+func add_effect(kind: String, position: Vector2, radius: float, color: Color, duration: float) -> void:
+	if effects.size() >= int(CAConfig.FX["max_effects"]):
+		effects.pop_front()
+	effects.append({
+		"type": kind,
+		"pos": position,
+		"radius": radius,
+		"color": color,
+		"t": 0.0,
+		"duration": duration,
+	})
+
+
+func _add_damage_text(position: Vector2, text: String, color: Color, crit: bool) -> void:
+	if damage_texts.size() >= int(CAConfig.FX["max_damage_texts"]):
+		damage_texts.pop_front()
+	damage_texts.append({
+		"pos": position,
+		"text": text,
+		"color": color,
+		"t": 0.0,
+		"duration": 0.8,
+		"crit": crit,
+	})
+
+
+func _update_effects(delta: float) -> void:
+	for i in range(effects.size() - 1, -1, -1):
+		var effect: Dictionary = effects[i]
+		effect["t"] = float(effect["t"]) + delta
+		if float(effect["t"]) >= float(effect["duration"]):
+			effects.remove_at(i)
+
+
+func _update_damage_texts(delta: float) -> void:
+	for i in range(damage_texts.size() - 1, -1, -1):
+		var text: Dictionary = damage_texts[i]
+		text["t"] = float(text["t"]) + delta
+		var position: Vector2 = text["pos"]
+		position.y -= 26.0 * delta
+		text["pos"] = position
+		if float(text["t"]) >= float(text["duration"]):
+			damage_texts.remove_at(i)
+
+
+# ===========================================================================
+#  UI refresh
+# ===========================================================================
+func _refresh_ui() -> void:
+	field_dirty = true
+	inv_dirty = true
+	detail_dirty = true
+	ui_timer = 0.0
+	_update_ui(1.0)
+
+
+func _flash_status(text: String) -> void:
+	status_override = text
+	status_timer = 2.2
+	ui_timer = 0.0
+
+
+func _update_ui(delta: float) -> void:
+	ui_timer -= delta
+	if ui_timer > 0.0:
+		return
+	ui_timer = 0.12
+
+	_update_labels()
+	_update_buttons()
+	_update_detail_live()
+
+	if field_dirty:
+		field_dirty = false
+		_rebuild_field()
+	if inv_dirty:
+		inv_dirty = false
+		_rebuild_inventory()
+	if detail_dirty:
+		detail_dirty = false
+		_update_detail()
+
+	for card in field_cards:
+		card.queue_redraw()
+
+
+func _update_labels() -> void:
+	lbl_coins.text = CAUi.format_num(coins)
+	lbl_wave.text = str(wave)
+	lbl_kills.text = str(kills)
+	lbl_team.text = "%d / %d" % [field.size(), MAX_FIELD]
+	lbl_money.text = "x%.2f" % money_mult
+	lbl_best.text = str(best_wave)
+	lbl_capsule_count.text = "Bought %s" % CAUi.format_num(capsules_bought)
+	if _free_capsule_active():
+		lbl_price.text = "First free"
+	else:
+		lbl_price.text = "Next %s" % CAUi.format_num(_capsule_price())
+	lbl_field_count.text = "%d / %d" % [field.size(), MAX_FIELD]
+	lbl_inv_count.text = CAUi.format_num(_inv_total())
+	lbl_phase.text = ["PREP", "RUNNING", "GAME OVER"][int(state)]
+
+	if status_override != "":
+		lbl_status.text = status_override
+	elif state == State.PREP:
+		if field.is_empty():
+			lbl_status.text = "Buy capsules, open them, and add to field."
+		else:
+			lbl_status.text = "Prep: merge, field up to 5, then Start Run."
+	elif state == State.RUNNING:
+		lbl_status.text = "Run in progress — buy capsules or deploy from the inventory."
+	else:
+		lbl_status.text = "Run over. Fallen characters are gone; continue to prep."
+
+
+func _update_buttons() -> void:
+	var free := _free_capsule_active()
+	var price := _capsule_price()
+	var bulk_price := _capsule_price_10()
+	var available := _capsule_available()
+	var busy := capsules_ready or not pending.is_empty()
+	if free:
+		btn_buy.text = "FREE CAPSULE"
+		btn_buy.add_theme_stylebox_override("normal", _free_style)
+		btn_buy.add_theme_stylebox_override("hover", _free_hover)
+		btn_buy.add_theme_stylebox_override("pressed", _free_pressed)
+		btn_buy.add_theme_color_override("font_color", Color(0.05, 0.06, 0.1))
+		btn_buy.add_theme_color_override("font_hover_color", Color(0.05, 0.06, 0.1))
+		btn_buy.add_theme_color_override("font_pressed_color", Color(0.05, 0.06, 0.1))
+	else:
+		btn_buy.text = "BUY · %s" % CAUi.format_num(price)
+		btn_buy.remove_theme_stylebox_override("normal")
+		btn_buy.remove_theme_stylebox_override("hover")
+		btn_buy.remove_theme_stylebox_override("pressed")
+		btn_buy.remove_theme_color_override("font_color")
+		btn_buy.remove_theme_color_override("font_hover_color")
+		btn_buy.remove_theme_color_override("font_pressed_color")
+	btn_buy.disabled = not available or busy or coins < price
+	btn_buy.visible = not capsules_ready
+
+	btn_buy10.text = "BUY 10 · %s" % CAUi.format_num(bulk_price)
+	btn_buy10.disabled = not available or busy or coins < bulk_price
+	btn_buy10.visible = not capsules_ready
+
+	btn_open.visible = capsules_ready
+	btn_open.disabled = not available
+	capsule_visual.set_ready(capsules_ready)
+
+	btn_start_run.disabled = state != State.PREP or field.is_empty()
+	btn_start_run.visible = state == State.PREP
+
+
+func _rebuild_field() -> void:
+	for child in field_box.get_children():
+		field_box.remove_child(child)
+		child.queue_free()
+	field_cards.clear()
+
+	for i in range(MAX_FIELD):
+		var fighter: CAFighter = field[i] if i < field.size() else null
+		var card := CAFieldCard.new(self, fighter)
+		card.set_selected(fighter != null and fighter.id == selected_field_id)
+		field_box.add_child(card)
+		field_cards.append(card)
+
+
+func _rebuild_inventory() -> void:
+	for child in inv_box.get_children():
+		inv_box.remove_child(child)
+		child.queue_free()
+
+	var keys: Array = []
+	for key in inventory:
+		if int(inventory[key]) > 0:
+			keys.append(String(key))
+	keys.sort_custom(_inv_sort)
+
+	if keys.is_empty():
+		inv_box.add_child(_label("No spare characters yet.", 11, CAUi.MUTED))
+		return
+
+	for key in keys:
+		_add_inventory_row(String(key))
+
+
+func _inv_sort(a: String, b: String) -> bool:
+	var pa := _parse_key(a)
+	var pb := _parse_key(b)
+	if int(pa["level"]) != int(pb["level"]):
+		return int(pa["level"]) > int(pb["level"])
+	if String(pa["role"]) != String(pb["role"]):
+		return String(pa["role"]) < String(pb["role"])
+	return String(pa["race"]) < String(pb["race"])
+
+
+func _add_inventory_row(key: String) -> void:
+	var p := _parse_key(key)
+	var role := String(p["role"])
+	var race := String(p["race"])
+	var level := int(p["level"])
+
+	var row := PanelContainer.new()
+	var style := CAUi.style_panel(CAUi.PANEL, CAUi.LINE, 9, 8)
+	if key == selected_inv_key:
+		style = CAUi.style_panel(Color(0.078, 0.106, 0.188), CAUi.ACCENT, 9, 8)
+	row.add_theme_stylebox_override("panel", style)
+	row.mouse_filter = Control.MOUSE_FILTER_STOP
+	row.gui_input.connect(_on_inv_row_input.bind(key))
+	inv_box.add_child(row)
+
+	var h := HBoxContainer.new()
+	h.add_theme_constant_override("separation", 8)
+	row.add_child(h)
+
+	var avatar := CAAvatar.new(role, race, level)
+	avatar.custom_minimum_size = Vector2(32, 32)
+	h.add_child(avatar)
+
+	var info := VBoxContainer.new()
+	info.add_theme_constant_override("separation", 0)
+	info.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	info.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	h.add_child(info)
+	info.add_child(_label(String(CAConfig.ROLES[role]["name"]), 12, CAUi.TEXT))
+	var sub := _label("%s · Lv %d" % [String(CAConfig.RACES[race]["name"]), level], 10, CAUi.level_color(level))
+	sub.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	info.add_child(sub)
+
+	var count := _label("x%d" % int(inventory[key]), 12, CAUi.GOLD)
+	count.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	h.add_child(count)
+
+	var field_btn := _button("Field", _on_inv_field.bind(key))
+	field_btn.custom_minimum_size = Vector2(54, 0)
+	field_btn.disabled = state != State.PREP or field.size() >= MAX_FIELD
+	h.add_child(field_btn)
+
+	var merge_btn := _button("Merge", _on_inv_merge.bind(role, race, level))
+	merge_btn.custom_minimum_size = Vector2(54, 0)
+	merge_btn.disabled = state != State.PREP or not _can_merge(role, race, level)
+	h.add_child(merge_btn)
+
+
+func _update_detail() -> void:
+	if selected_field_id >= 0:
+		var f := _find_fighter(selected_field_id)
+		if f == null:
+			selected_field_id = -1
+			_show_detail_empty()
+			return
+		_show_detail_content(true)
+		detail_avatar.set_unit(f.role, f.race, f.level)
+		detail_name.text = String(CAConfig.ROLES[f.role]["name"])
+		detail_sub.text = "%s · Lv %d · %s" % [
+			String(CAConfig.RACES[f.race]["name"]),
+			f.level,
+			"Active" if f.alive else "Knocked out",
+		]
+		detail_sub.add_theme_color_override("font_color", CAUi.level_color(f.level))
+		detail_values["HP"].text = "%d / %d" % [int(ceil(f.hp)), int(ceil(f.max_hp))]
+		detail_values["DMG"].text = "%.1f" % f.damage
+		detail_values["ATK"].text = "%.2fs" % f.attack_interval
+		detail_values["CRIT"].text = "%d%%" % int(round(f.crit * 100.0))
+		detail_values["RNG"].text = "%d" % int(f.attack_range)
+		detail_values["MOV"].text = "%d" % int(f.move_speed)
+		detail_skill1.text = _skill_label(f.skill1, f.skill1_timer, true)
+		detail_skill2.visible = f.skill3 != ""
+		detail_skill2.text = _skill_label(f.skill3, f.skill3_timer, true) if f.skill3 != "" else ""
+		btn_bench.visible = true
+		btn_field.visible = false
+		btn_bench.disabled = state != State.PREP
+		btn_merge.disabled = state != State.PREP or not _can_merge(f.role, f.race, f.level)
+	elif selected_inv_key != "":
+		var p := _parse_key(selected_inv_key)
+		var count := int(inventory.get(selected_inv_key, 0))
+		if count <= 0:
+			selected_inv_key = ""
+			_show_detail_empty()
+			return
+		var f := CAFighter.new(String(p["role"]), String(p["race"]), int(p["level"]), Vector2.ZERO)
+		_show_detail_content(true)
+		detail_avatar.set_unit(String(p["role"]), String(p["race"]), int(p["level"]))
+		detail_name.text = String(CAConfig.ROLES[String(p["role"])]["name"])
+		detail_sub.text = "%s · Lv %d · x%d in inventory" % [
+			String(CAConfig.RACES[String(p["race"])]["name"]),
+			int(p["level"]),
+			count,
+		]
+		detail_sub.add_theme_color_override("font_color", CAUi.level_color(int(p["level"])))
+		detail_values["HP"].text = "%d" % int(ceil(f.max_hp))
+		detail_values["DMG"].text = "%.1f" % f.damage
+		detail_values["ATK"].text = "%.2fs" % f.attack_interval
+		detail_values["CRIT"].text = "%d%%" % int(round(f.crit * 100.0))
+		detail_values["RNG"].text = "%d" % int(f.attack_range)
+		detail_values["MOV"].text = "%d" % int(f.move_speed)
+		detail_skill1.text = _skill_label(f.skill1, 0.0, false)
+		detail_skill2.visible = f.skill3 != ""
+		detail_skill2.text = _skill_label(f.skill3, 0.0, false) if f.skill3 != "" else ""
+		btn_bench.visible = false
+		btn_field.visible = true
+		btn_field.disabled = state != State.PREP or field.size() >= MAX_FIELD
+		btn_merge.disabled = state != State.PREP or not _can_merge(String(p["role"]), String(p["race"]), int(p["level"]))
+	else:
+		_show_detail_empty()
+
+
+func _show_detail_content(visible: bool) -> void:
+	detail_content.visible = visible
+	detail_hint.visible = not visible
+
+
+func _show_detail_empty() -> void:
+	_show_detail_content(false)
+	detail_hint.text = "Select a character from the field or the inventory."
+
+
+func _skill_label(skill_id: String, timer: float, active: bool) -> String:
+	if skill_id == "":
+		return ""
+	var data: Dictionary = CAConfig.SKILLS[skill_id]
+	if active and timer > 0.05:
+		return "%s — %.1fs" % [String(data["name"]), maxf(0.0, timer)]
+	return "%s · ready" % String(data["name"])
+
+
+func _update_detail_live() -> void:
+	if selected_field_id < 0:
+		return
+	var f := _find_fighter(selected_field_id)
+	if f == null:
+		return
+	detail_values["HP"].text = "%d / %d" % [int(ceil(f.hp)), int(ceil(f.max_hp))]
+	detail_skill1.text = _skill_label(f.skill1, f.skill1_timer, true)
+	if f.skill3 != "":
+		detail_skill2.text = _skill_label(f.skill3, f.skill3_timer, true)
+
+
+# ===========================================================================
+#  Public helpers for the arena / skills
+# ===========================================================================
+func is_prep() -> bool:
+	return state == State.PREP

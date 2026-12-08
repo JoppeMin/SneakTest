@@ -1,0 +1,140 @@
+class_name CAUi
+extends RefCounted
+
+## Shared colours, theme and drawing helpers.
+
+const BG := Color(0.027, 0.039, 0.071)
+const PANEL := Color(0.063, 0.086, 0.145)
+const PANEL_2 := Color(0.086, 0.114, 0.188)
+const LINE := Color(0.145, 0.188, 0.286)
+const LINE_2 := Color(0.204, 0.255, 0.373)
+const TEXT := Color(0.914, 0.929, 1.0)
+const MUTED := Color(0.553, 0.596, 0.733)
+const ACCENT := Color(0.486, 0.549, 1.0)
+const GOLD := Color(1.0, 0.831, 0.369)
+const GREEN := Color(0.361, 0.949, 0.659)
+const RED := Color(1.0, 0.42, 0.42)
+
+
+static func make_theme() -> Theme:
+	var theme := Theme.new()
+	theme.default_font_size = 14
+
+	var panel := StyleBoxFlat.new()
+	panel.bg_color = PANEL
+	panel.border_color = LINE
+	panel.set_border_width_all(1)
+	panel.set_corner_radius_all(14)
+	panel.set_content_margin_all(12)
+	theme.set_stylebox("panel", "PanelContainer", panel)
+
+	var normal := StyleBoxFlat.new()
+	normal.bg_color = PANEL_2
+	normal.border_color = LINE_2
+	normal.set_border_width_all(1)
+	normal.set_corner_radius_all(9)
+	normal.set_content_margin_all(8)
+
+	var hover: StyleBoxFlat = normal.duplicate()
+	hover.bg_color = Color(0.125, 0.165, 0.267)
+	var pressed: StyleBoxFlat = normal.duplicate()
+	pressed.bg_color = Color(0.165, 0.208, 0.337)
+	var disabled: StyleBoxFlat = normal.duplicate()
+	disabled.bg_color = Color(0.078, 0.102, 0.165)
+	disabled.border_color = Color(0.118, 0.153, 0.235)
+
+	theme.set_stylebox("normal", "Button", normal)
+	theme.set_stylebox("hover", "Button", hover)
+	theme.set_stylebox("pressed", "Button", pressed)
+	theme.set_stylebox("disabled", "Button", disabled)
+	theme.set_color("font_color", "Button", TEXT)
+	theme.set_color("font_hover_color", "Button", TEXT)
+	theme.set_color("font_pressed_color", "Button", TEXT)
+	theme.set_color("font_disabled_color", "Button", Color(0.55, 0.60, 0.72))
+	theme.set_color("font_color", "Label", TEXT)
+	theme.set_color("font_color", "CheckButton", TEXT)
+	theme.set_constant("separation", "HBoxContainer", 8)
+	theme.set_constant("separation", "VBoxContainer", 8)
+	return theme
+
+
+static func style_panel(bg: Color, border: Color, radius: int, margin: int = 10) -> StyleBoxFlat:
+	var style := StyleBoxFlat.new()
+	style.bg_color = bg
+	style.border_color = border
+	style.set_border_width_all(1)
+	style.set_corner_radius_all(radius)
+	style.set_content_margin_all(margin)
+	return style
+
+
+static func role_color(role: String) -> Color:
+	return CAConfig.ROLES[role]["color"] as Color
+
+
+static func race_color(race: String) -> Color:
+	return CAConfig.RACES[race]["color"] as Color
+
+
+## Level colour ramp: grey at 0, green at 5, golden yellow at 10.
+static func level_color(level: int) -> Color:
+	var t := clampf(float(level) / 10.0, 0.0, 1.0)
+	var grey := Color(0.58, 0.62, 0.68)
+	var green := Color(0.361, 0.949, 0.659)
+	var gold := Color(1.0, 0.831, 0.369)
+	if t < 0.5:
+		return grey.lerp(green, t * 2.0)
+	return green.lerp(gold, (t - 0.5) * 2.0)
+
+
+static func format_num(n: int) -> String:
+	if absi(n) < 1000:
+		return str(n)
+	var units := ["K", "M", "B", "T", "Qa", "Qi", "Sx"]
+	var value := float(n)
+	var i := -1
+	while absf(value) >= 1000.0 and i < units.size() - 1:
+		value /= 1000.0
+		i += 1
+	var digits := 0 if absf(value) >= 100.0 else (1 if absf(value) >= 10.0 else 2)
+	return ("%." + str(digits) + "f") % value + units[i]
+
+
+static func draw_text_center(canvas: CanvasItem, center: Vector2, text: String, font_size: int, color: Color) -> void:
+	var font := ThemeDB.fallback_font
+	if font == null:
+		return
+	var text_size := font.get_string_size(text, HORIZONTAL_ALIGNMENT_LEFT, -1, font_size)
+	var baseline := center.y + (font.get_ascent(font_size) - font.get_descent(font_size)) * 0.5
+	canvas.draw_string(font, Vector2(center.x - text_size.x * 0.5, baseline), text, HORIZONTAL_ALIGNMENT_LEFT, -1, font_size, color)
+
+
+static func draw_text_left(canvas: CanvasItem, position: Vector2, text: String, font_size: int, color: Color) -> void:
+	var font := ThemeDB.fallback_font
+	if font == null:
+		return
+	var baseline := position.y + font.get_ascent(font_size)
+	canvas.draw_string(font, Vector2(position.x, baseline), text, HORIZONTAL_ALIGNMENT_LEFT, -1, font_size, color)
+
+
+static func draw_avatar(canvas: CanvasItem, center: Vector2, radius: float, role: String, race: String, level: int) -> void:
+	var role_col := role_color(role)
+	var race_col := race_color(race)
+	canvas.draw_circle(center, radius, role_col)
+	canvas.draw_arc(center, radius, 0.0, TAU, 40, race_col, maxf(2.0, radius * 0.16), true)
+
+	var glyph := String(CAConfig.ROLES[role]["glyph"])
+	var glyph_size := int(clampf(radius * 0.95, 9.0, 42.0))
+	draw_text_center(canvas, center, glyph, glyph_size, Color(0.039, 0.051, 0.086))
+
+	var level_col := level_color(level)
+	var badge_radius := maxf(7.0, radius * 0.5)
+	var badge_center := center + Vector2(radius * 0.92, -radius * 0.92)
+	canvas.draw_circle(badge_center, badge_radius, Color(0.043, 0.063, 0.125))
+	canvas.draw_arc(badge_center, badge_radius, 0.0, TAU, 24, level_col, 1.4, true)
+	draw_text_center(canvas, badge_center, str(level), int(maxf(8.0, badge_radius * 1.15)), level_col)
+
+
+static func draw_hp_bar(canvas: CanvasItem, rect: Rect2, pct: float, fill: Color) -> void:
+	canvas.draw_rect(rect, Color(0.0, 0.0, 0.0, 0.55))
+	canvas.draw_rect(Rect2(rect.position, Vector2(rect.size.x * clampf(pct, 0.0, 1.0), rect.size.y)), fill)
