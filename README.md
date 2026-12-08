@@ -103,8 +103,9 @@ detail panel and the capsule result.
 
 The capsule price starts at 20 and rises by `floor(bought * 0.5)`, except the
 **first capsule is free** when your inventory is empty (the button is gold).
-**BUY 10** pays for the next ten at their combined price and opens them all into
-the inventory; rare drops are announced in the status strip.
+**BUY 10** queues ten capsules in the machine; **OPEN 10 CAPSULES** shows what
+came out in a **best-first list** and adds them all to the inventory. The single
+capsule keeps its detail card with Add to field / Send to inventory.
 
 | Role | Glyph | Style |
 | --- | --- | --- |
@@ -118,6 +119,9 @@ the inventory; rare drops are announced in the status strip.
 | Elf `E` | +25% cooldown recovery |
 | Orc `O` | +20% damage |
 | Dwarf `D` | +20% damage resistance |
+
+![10 capsules ready](preview_bulk_ready.png)
+![10 capsule results, best first](preview_bulk.png)
 
 ## Map, camera & flocking
 
@@ -283,8 +287,11 @@ modifiers, skill numbers, enemy scaling/types, money multiplier, caps.
   it (`bought=1`, next price 20); a total wipe with an empty inventory re-armed
   it on Continue; adding an inventory spare disabled it (price 20).
 - A scripted run confirmed:
-  - **BUY 10** spent 220 coins, opened 10 into the inventory (sample levels
-    `{1:7, 2:2, 4:1}`), and the best four were fielded (cap 5);
+  - **BUY 10** spent 220 coins and set 10 capsules **ready** (bought 10,
+    inventory still 0); a second buy was ignored; **OPEN 10 CAPSULES** added all
+    ten to the inventory and listed them **best-first** (sample: Lv4, Lv4, Lv4,
+    Lv2...), with the top row marked **BEST**;
+  - the best four were fielded (cap 5);
   - buying/opening a capsule **during the run** put the pull in the inventory
     (Add to field / Field are prep-only);
   - a spawned coin paid **+25** on pickup and a spawned boost added

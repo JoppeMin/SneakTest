@@ -16,7 +16,7 @@ const MAX_FIELD := 5
 var state: State = State.PREP
 var coins := int(CAConfig.START["coins"])
 var capsules_bought := 0
-var capsules_ready := false
+var capsule_stock := 0
 var free_capsule_ready := true
 var pending := {}
 
@@ -113,6 +113,9 @@ var result_name: Label
 var result_race: Label
 var result_skill: Label
 var btn_result_add: Button
+var bulk_overlay: Control
+var bulk_subtitle: Label
+var bulk_list: VBoxContainer
 var new_game_dialog: ConfirmationDialog
 
 
@@ -517,6 +520,43 @@ func _build_overlays() -> void:
 	bench_btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	result_actions.add_child(bench_btn)
 
+	# bulk capsule results (10x)
+	bulk_overlay = Control.new()
+	bulk_overlay.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	bulk_overlay.mouse_filter = Control.MOUSE_FILTER_STOP
+	bulk_overlay.visible = false
+	add_child(bulk_overlay)
+
+	var bulk_dim := ColorRect.new()
+	bulk_dim.color = Color(0.0, 0.0, 0.0, 0.72)
+	bulk_dim.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	bulk_dim.mouse_filter = Control.MOUSE_FILTER_STOP
+	bulk_overlay.add_child(bulk_dim)
+
+	var bulk_center := CenterContainer.new()
+	bulk_center.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	bulk_overlay.add_child(bulk_center)
+
+	var bulk_panel := PanelContainer.new()
+	bulk_panel.custom_minimum_size = Vector2(560, 0)
+	bulk_center.add_child(bulk_panel)
+	var bulk_box := VBoxContainer.new()
+	bulk_box.add_theme_constant_override("separation", 8)
+	bulk_panel.add_child(bulk_box)
+
+	var bulk_title := _label("CAPSULES OPENED", 20, CAUi.TEXT)
+	bulk_title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	bulk_box.add_child(bulk_title)
+	bulk_subtitle = _label("", 11, CAUi.MUTED)
+	bulk_subtitle.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	bulk_box.add_child(bulk_subtitle)
+	bulk_list = VBoxContainer.new()
+	bulk_list.add_theme_constant_override("separation", 4)
+	bulk_box.add_child(bulk_list)
+	var bulk_continue := _button("CONTINUE", _on_bulk_continue)
+	bulk_continue.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	bulk_box.add_child(bulk_continue)
+
 	# new game confirm
 	new_game_dialog = ConfirmationDialog.new()
 	new_game_dialog.title = "New Game"
@@ -633,7 +673,7 @@ func _refresh_money_mult() -> void:
 func _on_buy_pressed() -> void:
 	if not _capsule_available():
 		return
-	if capsules_ready or not pending.is_empty():
+	if capsule_stock > 0 or not pending.is_empty():
 		return
 	var free := _free_capsule_active()
 	var price := _capsule_price()
@@ -644,43 +684,93 @@ func _on_buy_pressed() -> void:
 	if free:
 		free_capsule_ready = false
 	capsules_bought += 1
-	capsules_ready = true
+	capsule_stock += 1
 	_refresh_ui()
 
 
 func _on_buy10_pressed() -> void:
 	if not _capsule_available():
 		return
-	if capsules_ready or not pending.is_empty():
+	if capsule_stock > 0 or not pending.is_empty():
 		return
 	var total := _capsule_price_10()
 	if coins < total:
 		_flash_status("Not enough coins for 10 capsules.")
 		return
 	coins -= total
-	var best_level := 0
-	var best_role := ""
-	for i in range(int(CAConfig.CAPSULE["bulk_count"])):
-		var rolled := _roll_capsule()
-		capsules_bought += 1
-		_inventory_add(String(rolled["role"]), String(rolled["race"]), int(rolled["level"]), 1)
-		if int(rolled["level"]) > best_level:
-			best_level = int(rolled["level"])
-			best_role = String(rolled["role"])
-	if best_level >= 3:
-		_flash_status("10 opened — best Lv %d %s!" % [best_level, String(CAConfig.ROLES[best_role]["name"])])
-	else:
-		_flash_status("10 capsules opened into the inventory.")
+	free_capsule_ready = false
+	capsules_bought += int(CAConfig.CAPSULE["bulk_count"])
+	capsule_stock += int(CAConfig.CAPSULE["bulk_count"])
+	_flash_status("10 capsules ready — open them.")
 	_refresh_ui()
 
 
 func _on_open_pressed() -> void:
-	if not _capsule_available() or not capsules_ready:
+	if not _capsule_available() or capsule_stock <= 0:
 		return
-	capsules_ready = false
-	pending = _roll_capsule()
-	_show_result()
+	var count := capsule_stock
+	capsule_stock = 0
+	if count == 1:
+		pending = _roll_capsule()
+		_show_result()
+	else:
+		var results: Array = []
+		for i in range(count):
+			var rolled := _roll_capsule()
+			_inventory_add(String(rolled["role"]), String(rolled["race"]), int(rolled["level"]), 1)
+			results.append(rolled)
+		_show_bulk_results(results)
 	_refresh_ui()
+
+
+func _show_bulk_results(results: Array) -> void:
+	for child in bulk_list.get_children():
+		bulk_list.remove_child(child)
+		child.queue_free()
+	var sorted := results.duplicate()
+	sorted.sort_custom(_sort_bulk)
+	bulk_subtitle.text = "%d capsules · best first" % sorted.size()
+	for i in range(sorted.size()):
+		var rolled: Dictionary = sorted[i]
+		var row := PanelContainer.new()
+		row.add_theme_stylebox_override("panel", CAUi.style_panel(CAUi.PANEL, CAUi.LINE, 8, 6))
+		bulk_list.add_child(row)
+		var row_box := HBoxContainer.new()
+		row_box.add_theme_constant_override("separation", 8)
+		row.add_child(row_box)
+		var role := String(rolled["role"])
+		var race := String(rolled["race"])
+		var level := int(rolled["level"])
+		var avatar := CAAvatar.new(role, race, level)
+		avatar.custom_minimum_size = Vector2(34, 34)
+		row_box.add_child(avatar)
+		var info := VBoxContainer.new()
+		info.add_theme_constant_override("separation", 0)
+		info.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		row_box.add_child(info)
+		info.add_child(_label(String(CAConfig.ROLES[role]["name"]), 13, CAUi.TEXT))
+		info.add_child(_label("%s · Lv %d" % [String(CAConfig.RACES[race]["name"]), level], 10, CAUi.level_color(level)))
+		if i == 0:
+			var best := _label("BEST", 10, CAUi.GOLD)
+			best.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+			row_box.add_child(best)
+	bulk_overlay.visible = true
+
+
+func _sort_bulk(a, b) -> bool:
+	var level_a := int(a["level"])
+	var level_b := int(b["level"])
+	if level_a != level_b:
+		return level_a > level_b
+	var role_a := String(a["role"])
+	var role_b := String(b["role"])
+	if role_a != role_b:
+		return role_a < role_b
+	return String(a["race"]) < String(b["race"])
+
+
+func _on_bulk_continue() -> void:
+	bulk_overlay.visible = false
 
 
 func _show_result() -> void:
@@ -801,6 +891,7 @@ func _end_run() -> void:
 		_inventory_add(String(pending["role"]), String(pending["race"]), int(pending["level"]), 1)
 		pending = {}
 	result_overlay.visible = false
+	bulk_overlay.visible = false
 
 	field.clear()
 	selected_field_id = -1
@@ -836,7 +927,7 @@ func _on_new_game() -> void:
 func _on_reset_confirmed() -> void:
 	coins = int(CAConfig.START["coins"])
 	capsules_bought = 0
-	capsules_ready = false
+	capsule_stock = 0
 	free_capsule_ready = true
 	pending = {}
 	field.clear()
@@ -864,6 +955,7 @@ func _on_reset_confirmed() -> void:
 	status_timer = 0.0
 	gameover_overlay.visible = false
 	result_overlay.visible = false
+	bulk_overlay.visible = false
 	_reset_flock()
 	_refresh_ui()
 
@@ -1971,7 +2063,7 @@ func _update_buttons() -> void:
 	var price := _capsule_price()
 	var bulk_price := _capsule_price_10()
 	var available := _capsule_available()
-	var busy := capsules_ready or not pending.is_empty()
+	var busy := capsule_stock > 0 or not pending.is_empty()
 	if free:
 		btn_buy.text = "FREE CAPSULE"
 		btn_buy.add_theme_stylebox_override("normal", _free_style)
@@ -1989,15 +2081,16 @@ func _update_buttons() -> void:
 		btn_buy.remove_theme_color_override("font_hover_color")
 		btn_buy.remove_theme_color_override("font_pressed_color")
 	btn_buy.disabled = not available or busy or coins < price
-	btn_buy.visible = not capsules_ready
+	btn_buy.visible = capsule_stock == 0
 
 	btn_buy10.text = "BUY 10 · %s" % CAUi.format_num(bulk_price)
 	btn_buy10.disabled = not available or busy or coins < bulk_price
-	btn_buy10.visible = not capsules_ready
+	btn_buy10.visible = capsule_stock == 0
 
-	btn_open.visible = capsules_ready
+	btn_open.visible = capsule_stock > 0
 	btn_open.disabled = not available
-	capsule_visual.set_ready(capsules_ready)
+	btn_open.text = "OPEN CAPSULE" if capsule_stock == 1 else "OPEN %d CAPSULES" % capsule_stock
+	capsule_visual.set_ready(capsule_stock > 0)
 
 	btn_start_run.disabled = state != State.PREP or field.is_empty()
 	btn_start_run.visible = state == State.PREP
