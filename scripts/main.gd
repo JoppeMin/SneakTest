@@ -357,7 +357,7 @@ func _build_capsule_panel(side: VBoxContainer) -> void:
 	lbl_price = _label("Next 20", 11, CAUi.MUTED)
 	meta.add_child(lbl_price)
 
-	var hint := _label("Lv 1–5 drops: 70 / 20 / 5 / 4 / 1%. Duplicates merge.", 10, CAUi.MUTED)
+	var hint := _label("Lv 1–5 drops: 70 / 25 / 4 / 0.95 / 0.05%. Duplicates merge.", 10, CAUi.MUTED)
 	hint.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	box.add_child(hint)
 
@@ -679,16 +679,16 @@ func _capsule_available() -> bool:
 
 func _roll_capsule_level() -> int:
 	var rates: Dictionary = CAConfig.CAPSULE["level_rates"]
-	var total := 0
+	var total := 0.0
 	for level in rates:
-		total += int(rates[level])
-	if total <= 0:
+		total += float(rates[level])
+	if total <= 0.0:
 		return 1
-	var roll := randi_range(1, total)
-	var cumulative := 0
+	var roll := randf() * total
+	var cumulative := 0.0
 	for level in rates:
-		cumulative += int(rates[level])
-		if roll <= cumulative:
+		cumulative += float(rates[level])
+		if roll < cumulative:
 			return int(level)
 	return 1
 

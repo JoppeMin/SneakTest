@@ -56,7 +56,7 @@ const CAPSULE := {
 	"base_price": 20,
 	"price_step": 0.5,
 	"bulk_count": 10,
-	"level_rates": {1: 70, 2: 20, 3: 5, 4: 4, 5: 1},
+	"level_rates": {1: 70, 2: 25, 3: 4, 4: 0.95, 5: 0.05},
 }
 
 ## Ground pickups. Every enemy drops a coin; a small fraction also drops a

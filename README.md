@@ -92,7 +92,7 @@ rolled separately:
 
 | Level | 1 | 2 | 3 | 4 | 5 |
 | --- | --- | --- | --- | --- | --- |
-| Chance | 70% | 20% | 5% | 4% | 1% |
+| Chance | 70% | 25% | 4% | 0.95% | 0.05% |
 
 Merging can raise a character up to **level 10**. Levels raise HP, damage,
 attack speed, crit and move speed; level 3 unlocks the second skill.
@@ -253,7 +253,7 @@ modifiers, skill numbers, enemy scaling/types, money multiplier, caps.
   `enemy_avoid_radius` / `enemy_avoid_weight` short-range avoidance),
   `CAConfig.WORLD` (map size/margins) and `CAConfig.CAMERA` (follow speed);
   each role's `rank` sets its line.
-- **Capsule drops:** edit `CAConfig.CAPSULE.level_rates` (the 70/20/5/4/1
+- **Capsule drops:** edit `CAConfig.CAPSULE.level_rates` (the 70/25/4/0.95/0.05
   table) and `bulk_count` (10). The **field cap** is `CAConfig.TEAM.max_field`
   and `MAX_FIELD` in `main.gd` (both 5).
 - **Free first capsule:** `CAConfig.START.coins` is **0**. The main arms the
@@ -305,6 +305,8 @@ modifiers, skill numbers, enemy scaling/types, money multiplier, caps.
     put all ten pulls in the inventory, and showed a 10-row bottom-right popup
     for 4 s (hidden after 5 s), sorted best-first with the top row **BEST**;
   - the best four were fielded (cap 5);
+  - capsule level rolls over **200,000** samples landed at **70.1 / 24.9 / 4.0 /
+    0.94 / 0.055 %**, matching 70/25/4/0.95/0.05;
   - buying/opening a capsule **during the run** put the pull in the inventory
     (Add to field / Field are prep-only);
   - a spawned coin paid **+25** on pickup and a spawned boost added
