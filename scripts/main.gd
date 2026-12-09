@@ -14,7 +14,7 @@ const MAX_FIELD := 5
 
 # --- run / meta state -------------------------------------------------------
 var state: State = State.PREP
-var coins := int(CAConfig.START["coins"])
+var coins := float(CAConfig.START["coins"])
 var capsules_bought := 0
 var capsule_stock := 0
 var free_capsule_ready := true
@@ -749,6 +749,14 @@ func _refresh_money_mult() -> void:
 	money_mult = 1.0 + float(best_wave) * float(CAConfig.ECONOMY["money_mult_per_wave"])
 
 
+## Coin totals keep their fractional part; below 50 the display shows one
+## decimal, at 50+ the decimal is dropped (the fraction still counts).
+func _format_coin_amount(amount: float) -> String:
+	if amount >= 50.0:
+		return CAUi.format_num(int(floor(amount)))
+	return "%.1f" % amount
+
+
 func _on_buy_pressed() -> void:
 	if not _capsule_available():
 		return
@@ -1029,6 +1037,7 @@ func _end_run() -> void:
 		pending = {}
 	result_overlay.visible = false
 	bulk_overlay.visible = false
+	tree_overlay.visible = false
 
 	field.clear()
 	selected_field_id = -1
@@ -1062,7 +1071,7 @@ func _on_new_game() -> void:
 
 
 func _on_reset_confirmed() -> void:
-	coins = int(CAConfig.START["coins"])
+	coins = float(CAConfig.START["coins"])
 	capsules_bought = 0
 	capsule_stock = 0
 	tree_levels.clear()
@@ -1326,9 +1335,6 @@ func _apply_tree_to_party() -> void:
 
 
 func _on_skill_tree_pressed() -> void:
-	if state == State.RUNNING:
-		_flash_status("Skill tree is available in prep.")
-		return
 	_refresh_tree()
 	tree_overlay.visible = true
 
@@ -1340,7 +1346,7 @@ func _on_close_tree() -> void:
 func _refresh_tree() -> void:
 	if tree_list == null:
 		return
-	tree_coins.text = "%s coins" % CAUi.format_num(coins)
+	tree_coins.text = "%s coins" % _format_coin_amount(coins)
 	for child in tree_list.get_children():
 		tree_list.remove_child(child)
 		child.queue_free()
@@ -1378,9 +1384,6 @@ func _refresh_tree() -> void:
 
 
 func _buy_tree_node(id: String) -> void:
-	if state == State.RUNNING:
-		_flash_status("Skill tree is available in prep.")
-		return
 	var node: Dictionary = CAConfig.SKILL_TREE[id]
 	var level := _tree_level(id)
 	if level >= int(node["max_level"]):
@@ -2169,7 +2172,7 @@ func _kill_enemy(enemy: CAEnemy) -> void:
 	if enemy.dead:
 		return
 	enemy.dead = true
-	var gain := int(round(float(enemy.coin) * money_mult * _tree_coin_mult()))
+	var gain := float(enemy.coin) * money_mult * _tree_coin_mult()
 	kills += 1
 	_spawn_coin(enemy.position, gain)
 	if randf() < float(CAConfig.PICKUPS["stat_drop_chance"]):
@@ -2178,7 +2181,7 @@ func _kill_enemy(enemy: CAEnemy) -> void:
 	enemies.erase(enemy)
 
 
-func _spawn_coin(position: Vector2, value: int) -> void:
+func _spawn_coin(position: Vector2, value: float) -> void:
 	if pickups.size() >= int(CAConfig.PICKUPS["max"]):
 		pickups.pop_front()
 	pickups.append({
@@ -2234,9 +2237,9 @@ func _collect_pickups() -> void:
 		if nearest == null:
 			continue
 		if is_coin:
-			var value := int(pickup["value"])
+			var value := float(pickup["value"])
 			coins += value
-			_add_damage_text(pickup_pos + Vector2(0.0, -14.0), "+" + CAUi.format_num(value), CAUi.GOLD, false)
+			_add_damage_text(pickup_pos + Vector2(0.0, -14.0), "+" + _format_coin_amount(value), CAUi.GOLD, false)
 			add_effect("ring", pickup_pos, 18.0, CAUi.GOLD, 0.3)
 		else:
 			_apply_stat_pickup(String(pickup["stat"]))
@@ -2401,7 +2404,7 @@ func _update_ui(delta: float) -> void:
 
 
 func _update_labels() -> void:
-	lbl_coins.text = CAUi.format_num(coins)
+	lbl_coins.text = _format_coin_amount(coins)
 	lbl_wave.text = str(wave)
 	lbl_kills.text = str(kills)
 	lbl_team.text = "%d / %d" % [field.size(), _party_limit()]
@@ -2466,7 +2469,6 @@ func _update_buttons() -> void:
 	btn_start_run.disabled = state != State.PREP or field.is_empty()
 	btn_start_run.visible = state == State.PREP
 	btn_merge_all.disabled = state != State.PREP
-	btn_tree.disabled = state == State.RUNNING
 
 
 func _rebuild_field() -> void:

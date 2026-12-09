@@ -86,6 +86,12 @@ It is shown in the top bar and in the run-over summary, and it applies to every
 coin drop. Reaching a higher wave than ever before permanently speeds up capsule
 purchases, which is the incentive to push deeper instead of farming wave 0.
 
+The multiplier is tracked **exactly**: each enemy's base 1-coin drop banks
+`1 × money_mult × tree coin bonus` as a float, so the fractional part accumulates
+instead of being rounded away per coin. Below **50 coins** the balance shows one
+decimal (`1.1`); at **50+** the display drops the decimal (`50`), but the
+fraction still counts internally and is used for every purchase.
+
 ## Characters & capsule levels
 
 Capsules roll a random **role + race** with equal odds. The character level is
@@ -269,8 +275,8 @@ session and bought with coins; **New Game** clears them.
   **ACTIVE** when the condition is met.
 - Conditionals stack with the flat upgrades (e.g. Human stride multiplies the
   Move speed node).
-- The tree is available in **PREP** (and after Continue); purchases are blocked
-  during a run.
+- The tree can be opened **at any time, including mid-run**; purchases apply
+  immediately while the run continues behind the overlay. **New Game** clears it.
 
 ## Tuning & extending
 
@@ -298,7 +304,9 @@ knockback), enemy scaling/types, money multiplier, caps.
 - **Movement speed:** the 2× base is `CAConfig.GLOBAL.move_mult`; the tree Move
   speed node and the Humans conditional multiply it.
 - **Coins:** every enemy's base drop is fixed at 1 (`_spawn_enemy`); the money
-  multiplier and `_tree_coin_mult()` scale the banked value.
+  multiplier and `_tree_coin_mult()` scale the banked value. Coins are floats,
+  so the multiplier's fraction accrues; `_format_coin_amount()` switches from
+  one decimal to an integer display at 50.
 - **Free first capsule:** `CAConfig.START.coins` is **0**. The main arms the
   free capsule when the inventory is empty at the start of a run and consumes
   it on the first purchase or inventory add; the golden button styling lives in
@@ -368,12 +376,15 @@ knockback), enemy scaling/types, money multiplier, caps.
     ×1.5; **3 dwarves** (+Dwarven resilience) → **75 → 78 HP** in 1 s (2% of
     150);
   - **Merge all** reduced 3 inventory units to 2 and produced a Lv2;
-  - the **coin drop** was the fixed base **1 × money_mult 2 → 2**;
+  - the **coin drop** was the fixed base **1 × money_mult 2 → 2**; the
+    multiplier's fraction is banked exactly (a 1.06× drop adds 1.06, shown as
+    `1.1` below 50 and as an integer at 50+ while the fraction is kept);
   - **Stomp** applied a **340** knockback; a stationary enemy 30 units away was
     pushed to **64** units after 0.1 s;
   - movement: a Lv1 melee/human had **124** move (62 base × 2) vs the enemy base
     **68**;
-  - the **skill tree** rendered all 9 rows; purchases are blocked during a run.
+  - the **skill tree** rendered all 9 rows; purchases now work **during a run**
+    and apply immediately.
 - The camera tracked the living flock centroid (`(1182.8, 1081.9)` vs
   `(1182.4, 1087.8)`, ~6 units) while the boids roamed the 2400 × 1600 map.
 - A 20 s movement test with a coin 60 units away and a boost 170 units away
