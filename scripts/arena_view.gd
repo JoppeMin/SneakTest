@@ -282,8 +282,9 @@ func _draw_overlay_hints() -> void:
 	if game == null:
 		return
 	if game.is_prep() and game.field.is_empty():
+		var has_inventory: bool = game._inv_total() > 0
 		var panel_rect := Rect2(size * 0.5 - Vector2(220.0, 50.0), Vector2(440.0, 100.0))
 		draw_rect(panel_rect, Color(0.04, 0.06, 0.11, 0.9))
 		draw_rect(panel_rect, Color(0.2, 0.25, 0.37, 0.8), false, 1.0)
-		CAUi.draw_text_center(self, size * 0.5 + Vector2(0.0, -14.0), "OPEN YOUR CAPSULES", 18, CAUi.TEXT)
-		CAUi.draw_text_center(self, size * 0.5 + Vector2(0.0, 14.0), "Open the machine, add a character, then Start Run.", 12, CAUi.MUTED)
+		CAUi.draw_text_center(self, size * 0.5 + Vector2(0.0, -14.0), "ADD A CHARACTER TO THE FIELD" if has_inventory else "OPEN YOUR CAPSULES", 18, CAUi.TEXT)
+		CAUi.draw_text_center(self, size * 0.5 + Vector2(0.0, 14.0), "Use an inventory Field button, then Start Run." if has_inventory else "Open the machine, add a character, then Start Run.", 12, CAUi.MUTED)

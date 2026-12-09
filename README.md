@@ -107,6 +107,11 @@ The capsule price starts at 20 and rises by `floor(bought * 0.5)`, except the
 came out in a **best-first list** and adds them all to the inventory. The single
 capsule keeps its detail card with Add to field / Send to inventory.
 
+The **Quick buy** toggle in the top bar skips the ready/reward pages: a purchase
+opens immediately, its pulls go to the inventory, and a small **rewards popup**
+appears in the arena's bottom-right corner for a few seconds (sorted
+best-first). Turn it off for the full reveal.
+
 | Role | Glyph | Style |
 | --- | --- | --- |
 | Melee | `M` | High HP, short range, Stomp / Rage |
@@ -122,6 +127,7 @@ capsule keeps its detail card with Add to field / Send to inventory.
 
 ![10 capsules ready](preview_bulk_ready.png)
 ![10 capsule results, best first](preview_bulk.png)
+![Quick buy rewards popup](preview_quick.png)
 
 ## Map, camera & flocking
 
@@ -291,6 +297,9 @@ modifiers, skill numbers, enemy scaling/types, money multiplier, caps.
     inventory still 0); a second buy was ignored; **OPEN 10 CAPSULES** added all
     ten to the inventory and listed them **best-first** (sample: Lv4, Lv4, Lv4,
     Lv2...), with the top row marked **BEST**;
+  - with **Quick buy** on, **BUY 10** skipped the ready/reward page (stock 0),
+    put all ten pulls in the inventory, and showed a 10-row bottom-right popup
+    for 4 s (hidden after 5 s), sorted best-first with the top row **BEST**;
   - the best four were fielded (cap 5);
   - buying/opening a capsule **during the run** put the pull in the inventory
     (Add to field / Field are prep-only);

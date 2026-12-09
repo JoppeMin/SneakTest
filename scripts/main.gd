@@ -41,6 +41,7 @@ var flock_goal_timer := 0.0
 var last_party_center := Vector2.ZERO
 
 var auto_merge := false
+var quick_buy := false
 var time := 0.0
 var wave := 0
 var kills := 0
@@ -70,6 +71,10 @@ var capsule_visual: CACapsuleVisual
 var field_box: HBoxContainer
 var inv_box: VBoxContainer
 var field_cards: Array[CAFieldCard] = []
+var quick_popup: PanelContainer
+var quick_popup_title: Label
+var quick_popup_list: VBoxContainer
+var quick_popup_timer := 0.0
 
 var detail_content: VBoxContainer
 var detail_hint: Label
@@ -104,6 +109,7 @@ var lbl_inv_count: Label
 var lbl_capsule_count: Label
 var lbl_price: Label
 var auto_merge_check: CheckButton
+var quick_buy_check: CheckButton
 
 var gameover_overlay: Control
 var gameover_body: Label
@@ -207,6 +213,12 @@ func _build_ui() -> void:
 	auto_merge_check.toggled.connect(_on_auto_merge_toggled)
 	top_h.add_child(auto_merge_check)
 
+	quick_buy_check = CheckButton.new()
+	quick_buy_check.text = "Quick buy"
+	quick_buy_check.button_pressed = quick_buy
+	quick_buy_check.toggled.connect(_on_quick_buy_toggled)
+	top_h.add_child(quick_buy_check)
+
 	var new_game_btn := _button("New Game", _on_new_game)
 	top_h.add_child(new_game_btn)
 
@@ -226,6 +238,27 @@ func _build_ui() -> void:
 	arena.game = self
 	arena.custom_minimum_size = Vector2(400, 260)
 	arena_panel.add_child(arena)
+
+	quick_popup = PanelContainer.new()
+	quick_popup.set_anchors_preset(Control.PRESET_BOTTOM_RIGHT)
+	quick_popup.offset_left = -298.0
+	quick_popup.offset_top = -304.0
+	quick_popup.offset_right = -12.0
+	quick_popup.offset_bottom = -12.0
+	quick_popup.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	quick_popup.visible = false
+	arena.add_child(quick_popup)
+	var quick_box := VBoxContainer.new()
+	quick_box.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	quick_box.add_theme_constant_override("separation", 3)
+	quick_popup.add_child(quick_box)
+	quick_popup_title = _label("CAPSULE REWARDS", 10, CAUi.ACCENT)
+	quick_popup_title.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	quick_box.add_child(quick_popup_title)
+	quick_popup_list = VBoxContainer.new()
+	quick_popup_list.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	quick_popup_list.add_theme_constant_override("separation", 2)
+	quick_box.add_child(quick_popup_list)
 
 	var side := VBoxContainer.new()
 	side.custom_minimum_size = Vector2(336, 0)
@@ -575,6 +608,10 @@ func _tick(delta: float) -> void:
 	if status_timer <= 0.0:
 		status_override = ""
 
+	quick_popup_timer = maxf(0.0, quick_popup_timer - delta)
+	if quick_popup_timer <= 0.0 and quick_popup.visible:
+		quick_popup.visible = false
+
 	if state == State.RUNNING:
 		_tick_run(delta)
 
@@ -684,7 +721,12 @@ func _on_buy_pressed() -> void:
 	if free:
 		free_capsule_ready = false
 	capsules_bought += 1
-	capsule_stock += 1
+	if quick_buy:
+		var rolled := _roll_capsule()
+		_inventory_add(String(rolled["role"]), String(rolled["race"]), int(rolled["level"]), 1)
+		_show_quick_rewards([rolled])
+	else:
+		capsule_stock += 1
 	_refresh_ui()
 
 
@@ -700,8 +742,16 @@ func _on_buy10_pressed() -> void:
 	coins -= total
 	free_capsule_ready = false
 	capsules_bought += int(CAConfig.CAPSULE["bulk_count"])
-	capsule_stock += int(CAConfig.CAPSULE["bulk_count"])
-	_flash_status("10 capsules ready — open them.")
+	if quick_buy:
+		var results: Array = []
+		for i in range(int(CAConfig.CAPSULE["bulk_count"])):
+			var rolled := _roll_capsule()
+			_inventory_add(String(rolled["role"]), String(rolled["race"]), int(rolled["level"]), 1)
+			results.append(rolled)
+		_show_quick_rewards(results)
+	else:
+		capsule_stock += int(CAConfig.CAPSULE["bulk_count"])
+		_flash_status("10 capsules ready — open them.")
 	_refresh_ui()
 
 
@@ -710,7 +760,14 @@ func _on_open_pressed() -> void:
 		return
 	var count := capsule_stock
 	capsule_stock = 0
-	if count == 1:
+	if quick_buy:
+		var results: Array = []
+		for i in range(count):
+			var rolled := _roll_capsule()
+			_inventory_add(String(rolled["role"]), String(rolled["race"]), int(rolled["level"]), 1)
+			results.append(rolled)
+		_show_quick_rewards(results)
+	elif count == 1:
 		pending = _roll_capsule()
 		_show_result()
 	else:
@@ -721,6 +778,44 @@ func _on_open_pressed() -> void:
 			results.append(rolled)
 		_show_bulk_results(results)
 	_refresh_ui()
+
+
+func _on_quick_buy_toggled(enabled: bool) -> void:
+	quick_buy = enabled
+
+
+func _show_quick_rewards(results: Array) -> void:
+	for child in quick_popup_list.get_children():
+		quick_popup_list.remove_child(child)
+		child.queue_free()
+	var sorted := results.duplicate()
+	sorted.sort_custom(_sort_bulk)
+	quick_popup_title.text = "CAPSULE REWARD" if sorted.size() <= 1 else "%d CAPSULE REWARDS" % sorted.size()
+	for i in range(sorted.size()):
+		var rolled: Dictionary = sorted[i]
+		var role := String(rolled["role"])
+		var race := String(rolled["race"])
+		var level := int(rolled["level"])
+		var row := HBoxContainer.new()
+		row.add_theme_constant_override("separation", 6)
+		row.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		quick_popup_list.add_child(row)
+		var avatar := CAAvatar.new(role, race, level)
+		avatar.custom_minimum_size = Vector2(22, 22)
+		row.add_child(avatar)
+		var name_label := _label(String(CAConfig.ROLES[role]["name"]), 10, CAUi.TEXT)
+		name_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		name_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		row.add_child(name_label)
+		var level_label := _label("Lv %d" % level, 10, CAUi.level_color(level))
+		level_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		row.add_child(level_label)
+		if i == 0 and sorted.size() > 1:
+			var best := _label("BEST", 8, CAUi.GOLD)
+			best.mouse_filter = Control.MOUSE_FILTER_IGNORE
+			row.add_child(best)
+	quick_popup.visible = true
+	quick_popup_timer = 4.0
 
 
 func _show_bulk_results(results: Array) -> void:
@@ -941,6 +1036,10 @@ func _on_reset_confirmed() -> void:
 	buffs = {"rage_until": 0.0, "volley_until": 0.0}
 	auto_merge = false
 	auto_merge_check.button_pressed = false
+	quick_buy = false
+	quick_buy_check.button_pressed = false
+	quick_popup.visible = false
+	quick_popup_timer = 0.0
 	time = 0.0
 	wave = 0
 	kills = 0
