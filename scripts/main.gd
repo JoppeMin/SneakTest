@@ -1504,6 +1504,8 @@ func _flock(delta: float, team_speed: float) -> void:
 	var world_height := float(CAConfig.WORLD["height"])
 	var boundary_margin := float(CAConfig.FLOCK["boundary_margin"])
 	var attract_radius := float(CAConfig.PICKUPS["coin_attract_radius"])
+	var enemy_avoid_radius := float(CAConfig.FLOCK["enemy_avoid_radius"])
+	var enemy_avoid_weight := float(CAConfig.FLOCK["enemy_avoid_weight"])
 
 	# Pickups: a boost item outranks coins; otherwise target the nearest coin.
 	var pickup_target := Vector2.ZERO
@@ -1568,8 +1570,24 @@ func _flock(delta: float, team_speed: float) -> void:
 		if to_goal.length() > 0.01:
 			acceleration += _steer(to_goal.normalized() * max_speed, f.velocity, max_force) * float(CAConfig.FLOCK["seek_weight"])
 
-		# Ground pickups: gradually bend the flock toward dropped coins/boosts.
-		if pickup_weight > 0.0:
+		# Short-range enemy avoidance outranks pickups: when something gets
+		# close, break off the coin/boost chase and move away from it.
+		var enemy_threat := Vector2.ZERO
+		var enemy_urgency := 0.0
+		for enemy in enemies:
+			var away := f.position - enemy.position
+			var enemy_distance := away.length()
+			if enemy_distance > 0.001 and enemy_distance < enemy_avoid_radius:
+				var urgency := 1.0 - enemy_distance / enemy_avoid_radius
+				enemy_threat += away / enemy_distance * (0.4 + urgency)
+				enemy_urgency = maxf(enemy_urgency, urgency)
+		var avoiding := enemy_urgency > 0.0
+		if avoiding:
+			acceleration += _steer(enemy_threat.normalized() * max_speed, f.velocity, max_force) * enemy_avoid_weight * (1.0 + enemy_urgency)
+
+		# Ground pickups: gradually bend the flock toward dropped coins/boosts,
+		# unless a nearby enemy has priority.
+		if pickup_weight > 0.0 and not avoiding:
 			var to_pickup := pickup_target - f.position
 			if to_pickup.length() > 2.0:
 				acceleration += _steer(to_pickup.normalized() * max_speed, f.velocity, max_force) * pickup_weight
@@ -1606,9 +1624,18 @@ func _flock(delta: float, team_speed: float) -> void:
 		velocities[f.id] = (f.velocity + acceleration * delta).limit_length(max_speed)
 
 	# Cruise floor: keep the party from stalling when opposing steering forces
-	# (goal arrival, coin pull, role corrections) cancel each other out.
+	# cancel each other out. While a threat is close, point the floor away from
+	# it instead of toward a pickup.
 	var flock_direction := flock_heading
-	if pickup_weight > 0.0:
+	var group_threat := Vector2.ZERO
+	for enemy in enemies:
+		var away := center - enemy.position
+		var enemy_distance := away.length()
+		if enemy_distance > 0.001 and enemy_distance < enemy_avoid_radius * 1.3:
+			group_threat += away / enemy_distance
+	if group_threat.length() > 0.01:
+		flock_direction = group_threat.normalized()
+	elif pickup_weight > 0.0:
 		var to_pickup_group := pickup_target - center
 		if to_pickup_group.length() > 1.0:
 			flock_direction = to_pickup_group.normalized()

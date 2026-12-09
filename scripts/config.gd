@@ -40,6 +40,8 @@ const FLOCK := {
 	"boundary_margin": 140.0,
 	"max_force_mult": 2.6,
 	"min_cruise_fraction": 0.6,
+	"enemy_avoid_radius": 110.0,
+	"enemy_avoid_weight": 3.6,
 	"arrive_radius": 110.0,
 	"goal_min_distance": 600.0,
 	"goal_timeout": 14.0,

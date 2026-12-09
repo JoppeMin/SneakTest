@@ -146,6 +146,9 @@ Movement is a **classic Reynolds flock**:
   chosen when the group reaches it or after a timeout (no arrival braking);
 - a **cruise floor** keeps the group moving at least **60%** of its speed cap,
   so opposing steering forces cannot stall it;
+- a short-range **enemy avoidance** (within **110** units) outranks pickups:
+  the character breaks off the coin/boost chase and steers away; the cruise
+  floor also points away from the threat while it is close;
 - a gentle **role-rank preference** nudges melee **+50**, mages **+4** and
   rangers **−46** along the flock's heading, so warriors usually lead and
   rangers usually trail, without turning the flock into rigid slots;
@@ -246,9 +249,10 @@ modifiers, skill numbers, enemy scaling/types, money multiplier, caps.
   `skill1`/`skill3` ids to `CAConfig.ROLES`, then implement those skills.
 - **New race:** add modifiers to `CAConfig.RACES`.
 - **Party movement:** tune `CAConfig.FLOCK` (neighbour/separation radii,
-  weights, seek, role bias, the `min_cruise_fraction` floor), `CAConfig.WORLD`
-  (map size/margins) and `CAConfig.CAMERA` (follow speed); each role's `rank`
-  sets its line.
+  weights, seek, role bias, the `min_cruise_fraction` floor, and the
+  `enemy_avoid_radius` / `enemy_avoid_weight` short-range avoidance),
+  `CAConfig.WORLD` (map size/margins) and `CAConfig.CAMERA` (follow speed);
+  each role's `rank` sets its line.
 - **Capsule drops:** edit `CAConfig.CAPSULE.level_rates` (the 70/20/5/4/1
   table) and `bulk_count` (10). The **field cap** is `CAConfig.TEAM.max_field`
   and `MAX_FIELD` in `main.gd` (both 5).
@@ -314,6 +318,9 @@ modifiers, skill numbers, enemy scaling/types, money multiplier, caps.
   collected the **boost first** (priority over coins) and held the average
   character speed at the **37.2** floor (60% of 62) with a 39.1 mean; before
   the per-character floor the minimum dipped to 19.5.
+- Enemy avoidance: with a stationary enemy **60** units from the party and a
+  coin **50** units beyond it, the party backed off to **110** units and left
+  the coin uncollected (0 coins, 1 pickup left).
 - A mixed field (Lv1–Lv10 demo) was rendered to check the grey→green→gold
   level ramp, the 5/5 field cap, the coin/boost pickups, the top-left RUN
   BOOSTS panel and the rare Lv5 capsule result.
