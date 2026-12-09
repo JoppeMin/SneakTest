@@ -147,11 +147,11 @@ const LEVEL := {
 }
 
 const ROLES := {
-	"melee": {
-		"name": "Melee", "glyph": "M", "color": Color(1.0, 0.42, 0.42),
-		"hp": 150.0, "damage": 11.0, "interval": 0.90, "range": 48.0, "move": 62.0, "crit": 0.05,
+	"warrior": {
+		"name": "Warrior", "glyph": "W", "color": Color(1.0, 0.42, 0.42),
+		"hp": 150.0, "damage": 11.0, "interval": 0.90, "range": 130.0, "move": 62.0, "crit": 0.05,
 		"rank": 50.0,
-		"projectile": "", "projectile_speed": 0.0, "skill1": "stomp", "skill3": "rage",
+		"projectile": "slash", "projectile_speed": 520.0, "projectile_life": 0.6, "skill1": "stomp", "skill3": "rage",
 	},
 	"mage": {
 		"name": "Mage", "glyph": "A", "color": Color(0.56, 0.61, 1.0),

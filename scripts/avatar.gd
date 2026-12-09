@@ -1,12 +1,12 @@
 class_name CAAvatar
 extends Control
 
-var role := "melee"
+var role := "warrior"
 var race := "human"
 var level := 1
 
 
-func _init(p_role: String = "melee", p_race: String = "human", p_level: int = 1) -> void:
+func _init(p_role: String = "warrior", p_race: String = "human", p_level: int = 1) -> void:
 	role = p_role
 	race = p_race
 	level = p_level

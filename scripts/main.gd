@@ -1625,7 +1625,7 @@ func _perform_attack(f: CAFighter, target: CAEnemy, rage: bool) -> void:
 			"color": CAUi.role_color(f.role),
 			"owner": f,
 			"homing": true,
-			"life": 1.6,
+			"life": float(role_data.get("projectile_life", 1.6)),
 		})
 	else:
 		hit_enemy(target, amount, f, is_crit)

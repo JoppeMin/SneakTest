@@ -228,6 +228,10 @@ func _draw_projectiles() -> void:
 				pos + direction * 3.0 + side * 3.0,
 				pos + direction * 3.0 - side * 3.0,
 			]), color)
+		elif kind == "slash":
+			var direction := vel.normalized()
+			draw_line(pos - direction * 10.0, pos + direction * 10.0, color, 3.0, true)
+			draw_circle(pos, 3.0, color)
 		else:
 			var radius := 7.0 if kind == "fireball" else 4.0
 			draw_circle(pos, radius, color)

@@ -4,7 +4,7 @@ extends RefCounted
 ## A fielded character. Stats are derived from role + race + level.
 
 var id := 0
-var role := "melee"
+var role := "warrior"
 var race := "human"
 var level := 1
 var position := Vector2.ZERO
@@ -31,7 +31,7 @@ var skill1 := ""
 var skill3 := ""
 
 
-func _init(p_role: String = "melee", p_race: String = "human", p_level: int = 1, p_position: Vector2 = Vector2.ZERO) -> void:
+func _init(p_role: String = "warrior", p_race: String = "human", p_level: int = 1, p_position: Vector2 = Vector2.ZERO) -> void:
 	role = p_role
 	race = p_race
 	level = p_level

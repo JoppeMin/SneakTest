@@ -121,7 +121,7 @@ best-first). Turn it off for the full reveal.
 
 | Role | Glyph | Style |
 | --- | --- | --- |
-| Melee | `M` | High HP, short range, Stomp / Rage |
+| Warrior | `W` | High HP, **short-range projectile**, Stomp / Rage |
 | Mage | `A` | Low HP, long range, Fireball / Heal |
 | Ranger | `R` | Medium HP, fastest attacks, Triple Shot / Volley |
 
@@ -159,7 +159,7 @@ Movement is a **classic Reynolds flock**:
 - a short-range **enemy avoidance** (within **110** units) outranks pickups:
   the character breaks off the coin/boost chase and steers away; the cruise
   floor also points away from the threat while it is close;
-- a gentle **role-rank preference** nudges melee **+50**, mages **+4** and
+- a gentle **role-rank preference** nudges warriors **+50**, mages **+4** and
   rangers **−46** along the flock's heading, so warriors usually lead and
   rangers usually trail, without turning the flock into rigid slots;
 - the flock also **bends toward ground money** inside **400** units — the
@@ -176,8 +176,8 @@ Level 1 skills are always available. At level 3 the second skill is added on top
 
 | Skill | Role / level | Effect | Cooldown |
 | --- | --- | --- | --- |
-| Stomp | Melee 1 | AoE damage + **knockback** around self | 5 s |
-| Rage | Melee 3 | All allies +50% crit for 5 s | 10 s |
+| Stomp | Warrior 1 | AoE damage + **knockback** around self | 5 s |
+| Rage | Warrior 3 | All allies +50% crit for 5 s | 10 s |
 | Fireball | Mage 1 | Projectile with a small explosion | 10 s |
 | Heal | Mage 3 | Heals nearby allies for 25% max HP | 20 s |
 | Triple Shot | Ranger 1 | Fires three arrows | 8 s |
@@ -381,8 +381,12 @@ knockback), enemy scaling/types, money multiplier, caps.
     `1.1` below 50 and as an integer at 50+ while the fraction is kept);
   - **Stomp** applied a **340** knockback; a stationary enemy 30 units away was
     pushed to **64** units after 0.1 s;
-  - movement: a Lv1 melee/human had **124** move (62 base × 2) vs the enemy base
+  - movement: a Lv1 warrior/human had **124** move (62 base × 2) vs the enemy base
     **68**;
+  - **Warrior** (renamed from Melee): range **130** (outside the 110-unit
+    avoidance) with a short-range **slash** projectile; an enemy at 120 lost
+    **11 HP** to it, and a close enemy at 60 still triggered a shot while the
+    warrior backed off;
   - the **skill tree** rendered all 9 rows; purchases now work **during a run**
     and apply immediately.
 - The camera tracked the living flock centroid (`(1182.8, 1081.9)` vs
