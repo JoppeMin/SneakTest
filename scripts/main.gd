@@ -40,8 +40,8 @@ var flock_goal := Vector2.ZERO
 var flock_goal_timer := 0.0
 var last_party_center := Vector2.ZERO
 
-var auto_merge := false
 var quick_buy := false
+var tree_levels := {}
 var time := 0.0
 var wave := 0
 var kills := 0
@@ -108,8 +108,12 @@ var lbl_field_count: Label
 var lbl_inv_count: Label
 var lbl_capsule_count: Label
 var lbl_price: Label
-var auto_merge_check: CheckButton
 var quick_buy_check: CheckButton
+var btn_merge_all: Button
+var btn_tree: Button
+var tree_overlay: Control
+var tree_coins: Label
+var tree_list: VBoxContainer
 
 var gameover_overlay: Control
 var gameover_body: Label
@@ -202,16 +206,16 @@ func _build_ui() -> void:
 	lbl_coins = _make_stat(stats, "COINS")
 	lbl_wave = _make_stat(stats, "WAVE")
 	lbl_kills = _make_stat(stats, "KILLS")
-	lbl_team = _make_stat(stats, "TEAM")
+	lbl_team = _make_stat(stats, "PARTY")
 	lbl_money = _make_stat(stats, "MONEY")
 	lbl_best = _make_stat(stats, "BEST")
 	top_h.add_child(stats)
 
-	auto_merge_check = CheckButton.new()
-	auto_merge_check.text = "Auto-merge"
-	auto_merge_check.button_pressed = auto_merge
-	auto_merge_check.toggled.connect(_on_auto_merge_toggled)
-	top_h.add_child(auto_merge_check)
+	btn_merge_all = _button("Merge all", _on_merge_all)
+	top_h.add_child(btn_merge_all)
+
+	btn_tree = _button("Skill tree", _on_skill_tree_pressed)
+	top_h.add_child(btn_tree)
 
 	quick_buy_check = CheckButton.new()
 	quick_buy_check.text = "Quick buy"
@@ -281,7 +285,7 @@ func _build_ui() -> void:
 	field_panel.add_child(field_v)
 	var field_header := HBoxContainer.new()
 	field_v.add_child(field_header)
-	field_header.add_child(_label("FIELD", 12, CAUi.MUTED))
+	field_header.add_child(_label("PARTY", 12, CAUi.MUTED))
 	lbl_field_count = _label("0 / 10", 12, CAUi.TEXT)
 	lbl_field_count.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	lbl_field_count.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
@@ -371,7 +375,7 @@ func _build_detail_panel(side: VBoxContainer) -> void:
 
 	box.add_child(_label("CHARACTER", 12, CAUi.MUTED))
 
-	detail_hint = _label("Select a character from the field or the inventory.", 11, CAUi.MUTED)
+	detail_hint = _label("Select a character from the party or the inventory.", 11, CAUi.MUTED)
 	detail_hint.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	box.add_child(detail_hint)
 
@@ -426,10 +430,10 @@ func _build_detail_panel(side: VBoxContainer) -> void:
 	var actions := HBoxContainer.new()
 	actions.add_theme_constant_override("separation", 6)
 	detail_content.add_child(actions)
-	btn_bench = _button("Bench", _on_bench_selected)
+	btn_bench = _button("To inventory", _on_bench_selected)
 	btn_bench.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	actions.add_child(btn_bench)
-	btn_field = _button("Field one", _on_field_selected)
+	btn_field = _button("To party", _on_field_selected)
 	btn_field.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	btn_field.visible = false
 	actions.add_child(btn_field)
@@ -546,7 +550,7 @@ func _build_overlays() -> void:
 	var result_actions := HBoxContainer.new()
 	result_actions.add_theme_constant_override("separation", 6)
 	result_box.add_child(result_actions)
-	btn_result_add = _button("Add to field", _on_result_add)
+	btn_result_add = _button("Add to party", _on_result_add)
 	btn_result_add.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	result_actions.add_child(btn_result_add)
 	var bench_btn := _button("Send to inventory", _on_result_bench)
@@ -590,6 +594,51 @@ func _build_overlays() -> void:
 	bulk_continue.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	bulk_box.add_child(bulk_continue)
 
+	# skill tree
+	tree_overlay = Control.new()
+	tree_overlay.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	tree_overlay.mouse_filter = Control.MOUSE_FILTER_STOP
+	tree_overlay.visible = false
+	add_child(tree_overlay)
+
+	var tree_dim := ColorRect.new()
+	tree_dim.color = Color(0.0, 0.0, 0.0, 0.78)
+	tree_dim.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	tree_dim.mouse_filter = Control.MOUSE_FILTER_STOP
+	tree_overlay.add_child(tree_dim)
+
+	var tree_center := CenterContainer.new()
+	tree_center.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	tree_overlay.add_child(tree_center)
+
+	var tree_panel := PanelContainer.new()
+	tree_panel.custom_minimum_size = Vector2(640, 0)
+	tree_center.add_child(tree_panel)
+	var tree_box := VBoxContainer.new()
+	tree_box.add_theme_constant_override("separation", 8)
+	tree_panel.add_child(tree_box)
+
+	var tree_head := HBoxContainer.new()
+	tree_head.add_theme_constant_override("separation", 10)
+	tree_box.add_child(tree_head)
+	var tree_title := _label("SKILL TREE", 20, CAUi.TEXT)
+	tree_title.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	tree_head.add_child(tree_title)
+	tree_coins = _label("", 12, CAUi.GOLD)
+	tree_head.add_child(tree_coins)
+	var tree_hint := _label("Permanent upgrades bought with coins. Party starts at 1.", 10, CAUi.MUTED)
+	tree_box.add_child(tree_hint)
+	var tree_scroll := ScrollContainer.new()
+	tree_scroll.custom_minimum_size = Vector2(0, 560)
+	tree_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	tree_box.add_child(tree_scroll)
+	tree_list = VBoxContainer.new()
+	tree_list.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	tree_list.add_theme_constant_override("separation", 4)
+	tree_scroll.add_child(tree_list)
+	var tree_close := _button("CLOSE", _on_close_tree)
+	tree_box.add_child(tree_close)
+
 	# new game confirm
 	new_game_dialog = ConfirmationDialog.new()
 	new_game_dialog.title = "New Game"
@@ -619,13 +668,6 @@ func _tick(delta: float) -> void:
 
 	_update_effects(delta)
 	_update_damage_texts(delta)
-
-	if state != State.GAMEOVER:
-		merge_timer -= delta
-		if merge_timer <= 0.0:
-			merge_timer = 0.25
-			if auto_merge:
-				_auto_merge_step()
 
 	_update_ui(delta)
 
@@ -886,7 +928,7 @@ func _show_result() -> void:
 		result_skill.text = "Skills: %s + %s" % [String(CAConfig.SKILLS[s1]["name"]), String(CAConfig.SKILLS[s3]["name"])]
 	else:
 		result_skill.text = "Skill: %s · level 3 adds %s" % [String(CAConfig.SKILLS[s1]["name"]), String(CAConfig.SKILLS[s3]["name"])]
-	btn_result_add.disabled = state != State.PREP or field.size() >= MAX_FIELD
+	btn_result_add.disabled = state != State.PREP or field.size() >= _party_limit()
 	result_overlay.visible = true
 
 
@@ -894,10 +936,10 @@ func _on_result_add() -> void:
 	if pending.is_empty():
 		return
 	if state != State.PREP:
-		_flash_status("Cannot add to field during a run — send to inventory.")
+		_flash_status("Cannot add to party during a run — send to inventory.")
 		return
-	if field.size() >= MAX_FIELD:
-		_flash_status("Field is full — send this one to the inventory.")
+	if field.size() >= _party_limit():
+		_flash_status("Party is full — send this one to the inventory.")
 		return
 	var role := String(pending["role"])
 	var race := String(pending["race"])
@@ -929,7 +971,7 @@ func _on_start_run() -> void:
 	if state != State.PREP:
 		return
 	if field.is_empty():
-		_flash_status("Field at least one character first.")
+		_flash_status("Add at least one character to the party first.")
 		return
 	_start_run()
 
@@ -1023,6 +1065,7 @@ func _on_reset_confirmed() -> void:
 	coins = int(CAConfig.START["coins"])
 	capsules_bought = 0
 	capsule_stock = 0
+	tree_levels.clear()
 	free_capsule_ready = true
 	pending = {}
 	field.clear()
@@ -1034,8 +1077,6 @@ func _on_reset_confirmed() -> void:
 	pickups.clear()
 	_reset_run_buffs()
 	buffs = {"rage_until": 0.0, "volley_until": 0.0}
-	auto_merge = false
-	auto_merge_check.button_pressed = false
 	quick_buy = false
 	quick_buy_check.button_pressed = false
 	quick_popup.visible = false
@@ -1055,6 +1096,7 @@ func _on_reset_confirmed() -> void:
 	gameover_overlay.visible = false
 	result_overlay.visible = false
 	bulk_overlay.visible = false
+	tree_overlay.visible = false
 	_reset_flock()
 	_refresh_ui()
 
@@ -1102,6 +1144,7 @@ func _make_fighter(role: String, race: String, level: int, position: Vector2) ->
 	var fighter := CAFighter.new(role, race, level, position)
 	fighter.id = next_id
 	next_id += 1
+	_apply_fighter_mods(fighter)
 	return fighter
 
 
@@ -1146,7 +1189,7 @@ func _merge_if_possible(role: String, race: String, level: int) -> bool:
 		var target: CAFighter = field_matches[0]
 		_inventory_take(key, 1)
 		target.level += 1
-		target.recompute_stats()
+		_apply_fighter_mods(target)
 		target.hp = target.max_hp
 	else:
 		_inventory_take(key, 2)
@@ -1158,9 +1201,7 @@ func _merge_if_possible(role: String, race: String, level: int) -> bool:
 	return true
 
 
-func _auto_merge_step() -> void:
-	if not auto_merge:
-		return
+func _merge_all_step() -> int:
 	var merges := 0
 	while merges < 400:
 		var did := false
@@ -1181,13 +1222,179 @@ func _auto_merge_step() -> void:
 		field_dirty = true
 		inv_dirty = true
 		detail_dirty = true
+	return merges
 
 
-func _on_auto_merge_toggled(button_pressed: bool) -> void:
-	auto_merge = button_pressed
-	if auto_merge:
-		_auto_merge_step()
+func _on_merge_all() -> void:
+	if state != State.PREP:
+		_flash_status("Merging is prep-only.")
+		return
+	var merges := _merge_all_step()
+	if merges > 0:
+		_flash_status("Merged %d pair%s." % [merges, "" if merges == 1 else "s"])
+	else:
+		_flash_status("Nothing to merge.")
 	_refresh_ui()
+
+
+# ===========================================================================
+#  Skill tree
+# ===========================================================================
+func _tree_level(id: String) -> int:
+	return int(tree_levels.get(id, 0))
+
+
+func _tree_cost(id: String) -> int:
+	var node: Dictionary = CAConfig.SKILL_TREE[id]
+	var level := _tree_level(id)
+	var costs: Array = node["costs"]
+	if level >= costs.size():
+		return -1
+	return int(costs[level])
+
+
+func _tree_owned(id: String) -> bool:
+	return _tree_level(id) > 0
+
+
+func _party_limit() -> int:
+	return mini(MAX_FIELD, 1 + _tree_level("party"))
+
+
+func _race_count(race: String) -> int:
+	var n := 0
+	for f in field:
+		if f.alive and f.race == race:
+			n += 1
+	return n
+
+
+func _conditional_active(id: String) -> bool:
+	if not _tree_owned(id):
+		return false
+	var race := id
+	if id == "elves":
+		race = "elf"
+	elif id == "orcs":
+		race = "orc"
+	elif id == "humans":
+		race = "human"
+	elif id == "dwarves":
+		race = "dwarf"
+	return _race_count(race) >= 3
+
+
+func _tree_move_mult() -> float:
+	var mult := 1.0 + 0.06 * float(_tree_level("move"))
+	if _conditional_active("humans"):
+		mult *= 1.5
+	return mult
+
+
+func _tree_attack_mult() -> float:
+	var mult := 1.0 + 0.06 * float(_tree_level("attack"))
+	if _conditional_active("elves"):
+		mult *= 1.5
+	return mult
+
+
+func _tree_damage_mult() -> float:
+	return 2.0 if _conditional_active("orcs") else 1.0
+
+
+func _tree_coin_mult() -> float:
+	return 1.0 + 0.10 * float(_tree_level("coin"))
+
+
+func _tree_pickup_mult() -> float:
+	return 1.0 + 0.15 * float(_tree_level("pickup"))
+
+
+func _apply_fighter_mods(f: CAFighter) -> void:
+	f.recompute_stats()
+	f.damage *= _tree_damage_mult()
+	f.attack_interval /= _tree_attack_mult()
+	f.move_speed *= _tree_move_mult()
+
+
+func _apply_tree_to_party() -> void:
+	for f in field:
+		_apply_fighter_mods(f)
+	field_dirty = true
+	inv_dirty = true
+	detail_dirty = true
+
+
+func _on_skill_tree_pressed() -> void:
+	if state == State.RUNNING:
+		_flash_status("Skill tree is available in prep.")
+		return
+	_refresh_tree()
+	tree_overlay.visible = true
+
+
+func _on_close_tree() -> void:
+	tree_overlay.visible = false
+
+
+func _refresh_tree() -> void:
+	if tree_list == null:
+		return
+	tree_coins.text = "%s coins" % CAUi.format_num(coins)
+	for child in tree_list.get_children():
+		tree_list.remove_child(child)
+		child.queue_free()
+	for id in CAConfig.SKILL_TREE.keys():
+		var node: Dictionary = CAConfig.SKILL_TREE[id]
+		var level := _tree_level(String(id))
+		var max_level := int(node["max_level"])
+		var cost := _tree_cost(String(id))
+		var row := PanelContainer.new()
+		row.add_theme_stylebox_override("panel", CAUi.style_panel(CAUi.PANEL, CAUi.LINE, 8, 8))
+		tree_list.add_child(row)
+		var row_box := HBoxContainer.new()
+		row_box.add_theme_constant_override("separation", 10)
+		row.add_child(row_box)
+		var info := VBoxContainer.new()
+		info.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		info.add_theme_constant_override("separation", 0)
+		row_box.add_child(info)
+		info.add_child(_label(String(node["label"]), 13, CAUi.TEXT))
+		info.add_child(_label(String(node["desc"]), 10, CAUi.MUTED))
+		var status_text := "Lv %d/%d" % [level, max_level]
+		var conditional := String(id) in ["elves", "orcs", "humans", "dwarves"]
+		if conditional and level == 0:
+			status_text = "Locked"
+		elif _conditional_active(String(id)):
+			status_text += " · ACTIVE"
+		var status_color := CAUi.GREEN if _conditional_active(String(id)) else CAUi.MUTED
+		info.add_child(_label(status_text, 10, status_color))
+		if level >= max_level:
+			row_box.add_child(_label("MAXED", 10, CAUi.GOLD))
+		else:
+			var buy := _button("%s · %s" % ["BUY", CAUi.format_num(cost)], _buy_tree_node.bind(String(id)))
+			buy.disabled = coins < cost
+			row_box.add_child(buy)
+
+
+func _buy_tree_node(id: String) -> void:
+	if state == State.RUNNING:
+		_flash_status("Skill tree is available in prep.")
+		return
+	var node: Dictionary = CAConfig.SKILL_TREE[id]
+	var level := _tree_level(id)
+	if level >= int(node["max_level"]):
+		return
+	var cost := _tree_cost(id)
+	if coins < cost:
+		_flash_status("Not enough coins.")
+		return
+	coins -= cost
+	tree_levels[id] = level + 1
+	_apply_tree_to_party()
+	_refresh_ui()
+	_refresh_tree()
+	_flash_status("%s → Lv %d." % [String(node["label"]), level + 1])
 
 
 # ===========================================================================
@@ -1209,6 +1416,31 @@ func select_inv_key(key: String) -> void:
 	_refresh_ui()
 
 
+func click_field(id: int) -> void:
+	if state == State.PREP:
+		var f := _find_fighter(id)
+		if f == null:
+			return
+		var key := _inv_key(f.role, f.race, f.level)
+		_inventory_add(f.role, f.race, f.level, 1)
+		field.erase(f)
+		selected_field_id = -1
+		selected_inv_key = key
+		field_dirty = true
+		inv_dirty = true
+		detail_dirty = true
+		_refresh_ui()
+	else:
+		select_field(id)
+
+
+func click_inv(key: String) -> void:
+	if state == State.PREP:
+		_on_inv_field(key)
+	else:
+		select_inv_key(key)
+
+
 func _on_bench_selected() -> void:
 	if state != State.PREP or selected_field_id < 0:
 		return
@@ -1227,8 +1459,8 @@ func _on_bench_selected() -> void:
 func _on_field_selected() -> void:
 	if state != State.PREP or selected_inv_key == "":
 		return
-	if field.size() >= MAX_FIELD:
-		_flash_status("Field is full.")
+	if field.size() >= _party_limit():
+		_flash_status("Party is full.")
 		return
 	var p := _parse_key(selected_inv_key)
 	if int(inventory.get(selected_inv_key, 0)) <= 0:
@@ -1270,14 +1502,14 @@ func _merge_key(role: String, race: String, level: int) -> void:
 
 func _on_inv_row_input(event: InputEvent, key: String) -> void:
 	if event is InputEventMouseButton and event.pressed and event.button_index == MOUSE_BUTTON_LEFT:
-		select_inv_key(key)
+		click_inv(key)
 
 
 func _on_inv_field(key: String) -> void:
 	if state != State.PREP:
 		return
-	if field.size() >= MAX_FIELD:
-		_flash_status("Field is full.")
+	if field.size() >= _party_limit():
+		_flash_status("Party is full.")
 		return
 	var p := _parse_key(key)
 	if int(inventory.get(key, 0)) <= 0:
@@ -1329,6 +1561,8 @@ func _random_central_pos() -> Vector2:
 #  Simulation — fighters
 # ===========================================================================
 func _update_fighters(delta: float) -> void:
+	for f in field:
+		_apply_fighter_mods(f)
 	var total_speed := 0.0
 	for f in field:
 		total_speed += f.move_speed
@@ -1336,12 +1570,16 @@ func _update_fighters(delta: float) -> void:
 	var volley := time < float(buffs["volley_until"])
 	var volley_mult := float(CAConfig.SKILLS["volley"]["attack_speed_mult"]) if volley else 1.0
 	var rage := time < float(buffs["rage_until"])
+	var regen := 0.02 if _conditional_active("dwarves") else 0.0
 
 	for f in field:
 		f.hit_flash = maxf(0.0, f.hit_flash - delta)
 
 		if not f.alive:
 			continue
+
+		if regen > 0.0:
+			f.hp = minf(f.max_hp, f.hp + f.max_hp * regen * delta)
 
 		f.skill1_timer -= delta * f.cooldown_mult
 		if f.skill3 != "":
@@ -1503,7 +1741,7 @@ func _flock(delta: float, team_speed: float) -> void:
 	var world_width := float(CAConfig.WORLD["width"])
 	var world_height := float(CAConfig.WORLD["height"])
 	var boundary_margin := float(CAConfig.FLOCK["boundary_margin"])
-	var attract_radius := float(CAConfig.PICKUPS["coin_attract_radius"])
+	var attract_radius := float(CAConfig.PICKUPS["coin_attract_radius"]) * _tree_pickup_mult()
 	var enemy_avoid_radius := float(CAConfig.FLOCK["enemy_avoid_radius"])
 	var enemy_avoid_weight := float(CAConfig.FLOCK["enemy_avoid_weight"])
 
@@ -1712,7 +1950,7 @@ func _spawn_enemy() -> void:
 	var hp := float(CAConfig.ENEMIES["base_hp"]) * pow(float(CAConfig.ENEMIES["hp_growth"]), float(wave)) * float(data["hp_mult"])
 	var damage := float(CAConfig.ENEMIES["base_damage"]) * pow(float(CAConfig.ENEMIES["damage_growth"]), float(wave)) * float(data["dmg_mult"])
 	var speed := float(CAConfig.ENEMIES["base_speed"]) * pow(float(CAConfig.ENEMIES["speed_growth"]), float(wave)) * float(data["speed_mult"])
-	var coin := maxi(1, int(round(float(CAConfig.ENEMIES["base_coin"]) * pow(float(CAConfig.ENEMIES["coin_growth"]), float(wave)) * float(data["coin_mult"]))))
+	var coin := 1
 
 	var center := _party_center()
 	if center == Vector2.ZERO:
@@ -1735,7 +1973,7 @@ func _spawn_enemy() -> void:
 	enemy.hp = hp
 	enemy.max_hp = hp
 	enemy.damage = damage
-	enemy.speed = speed
+	enemy.speed = speed * float(CAConfig.GLOBAL["move_mult"])
 	enemy.coin = coin
 	enemy.radius = float(data["radius"])
 	enemy.shape = String(data["shape"])
@@ -1760,6 +1998,13 @@ func _update_enemies(delta: float) -> void:
 
 	for e in enemies:
 		e.hit_flash = maxf(0.0, e.hit_flash - delta)
+
+		if e.knockback.length() > 1.0:
+			e.position += e.knockback * delta
+			e.knockback = e.knockback.move_toward(Vector2.ZERO, float(CAConfig.ENEMIES["knockback_decay"]) * delta)
+			e.position.x = clampf(e.position.x, 10.0, float(CAConfig.WORLD["width"]) - 10.0)
+			e.position.y = clampf(e.position.y, 10.0, float(CAConfig.WORLD["height"]) - 10.0)
+			continue
 
 		var target: CAFighter = null
 		var best := INF
@@ -1924,7 +2169,7 @@ func _kill_enemy(enemy: CAEnemy) -> void:
 	if enemy.dead:
 		return
 	enemy.dead = true
-	var gain := int(round(float(enemy.coin) * money_mult))
+	var gain := int(round(float(enemy.coin) * money_mult * _tree_coin_mult()))
 	kills += 1
 	_spawn_coin(enemy.position, gain)
 	if randf() < float(CAConfig.PICKUPS["stat_drop_chance"]):
@@ -1978,7 +2223,7 @@ func _collect_pickups() -> void:
 		var pickup_pos: Vector2 = pickup["pos"]
 		var pickup_color: Color = pickup["color"]
 		var is_coin := String(pickup["kind"]) == "coin"
-		var radius := float(CAConfig.PICKUPS["coin_radius"]) if is_coin else float(CAConfig.PICKUPS["stat_radius"])
+		var radius := (float(CAConfig.PICKUPS["coin_radius"]) if is_coin else float(CAConfig.PICKUPS["stat_radius"])) * _tree_pickup_mult()
 		var nearest: CAFighter = null
 		var best := radius * radius
 		for f in living:
@@ -2159,7 +2404,7 @@ func _update_labels() -> void:
 	lbl_coins.text = CAUi.format_num(coins)
 	lbl_wave.text = str(wave)
 	lbl_kills.text = str(kills)
-	lbl_team.text = "%d / %d" % [field.size(), MAX_FIELD]
+	lbl_team.text = "%d / %d" % [field.size(), _party_limit()]
 	lbl_money.text = "x%.2f" % money_mult
 	lbl_best.text = str(best_wave)
 	lbl_capsule_count.text = "Bought %s" % CAUi.format_num(capsules_bought)
@@ -2167,7 +2412,7 @@ func _update_labels() -> void:
 		lbl_price.text = "First free"
 	else:
 		lbl_price.text = "Next %s" % CAUi.format_num(_capsule_price())
-	lbl_field_count.text = "%d / %d" % [field.size(), MAX_FIELD]
+	lbl_field_count.text = "%d / %d" % [field.size(), _party_limit()]
 	lbl_inv_count.text = CAUi.format_num(_inv_total())
 	lbl_phase.text = ["PREP", "RUNNING", "GAME OVER"][int(state)]
 
@@ -2175,9 +2420,9 @@ func _update_labels() -> void:
 		lbl_status.text = status_override
 	elif state == State.PREP:
 		if field.is_empty():
-			lbl_status.text = "Buy capsules, open them, and add to field."
+			lbl_status.text = "Buy capsules, open them, and add to party."
 		else:
-			lbl_status.text = "Prep: merge, field up to 5, then Start Run."
+			lbl_status.text = "Prep: merge, fill the party, then Start Run."
 	elif state == State.RUNNING:
 		lbl_status.text = "Run in progress — buy capsules or deploy from the inventory."
 	else:
@@ -2220,6 +2465,8 @@ func _update_buttons() -> void:
 
 	btn_start_run.disabled = state != State.PREP or field.is_empty()
 	btn_start_run.visible = state == State.PREP
+	btn_merge_all.disabled = state != State.PREP
+	btn_tree.disabled = state == State.RUNNING
 
 
 func _rebuild_field() -> void:
@@ -2228,7 +2475,7 @@ func _rebuild_field() -> void:
 		child.queue_free()
 	field_cards.clear()
 
-	for i in range(MAX_FIELD):
+	for i in range(_party_limit()):
 		var fighter: CAFighter = field[i] if i < field.size() else null
 		var card := CAFieldCard.new(self, fighter)
 		card.set_selected(fighter != null and fighter.id == selected_field_id)
@@ -2302,9 +2549,9 @@ func _add_inventory_row(key: String) -> void:
 	count.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	h.add_child(count)
 
-	var field_btn := _button("Field", _on_inv_field.bind(key))
+	var field_btn := _button("Party", _on_inv_field.bind(key))
 	field_btn.custom_minimum_size = Vector2(54, 0)
-	field_btn.disabled = state != State.PREP or field.size() >= MAX_FIELD
+	field_btn.disabled = state != State.PREP or field.size() >= _party_limit()
 	h.add_child(field_btn)
 
 	var merge_btn := _button("Merge", _on_inv_merge.bind(role, race, level))
@@ -2350,6 +2597,7 @@ func _update_detail() -> void:
 			_show_detail_empty()
 			return
 		var f := CAFighter.new(String(p["role"]), String(p["race"]), int(p["level"]), Vector2.ZERO)
+		_apply_fighter_mods(f)
 		_show_detail_content(true)
 		detail_avatar.set_unit(String(p["role"]), String(p["race"]), int(p["level"]))
 		detail_name.text = String(CAConfig.ROLES[String(p["role"])]["name"])
@@ -2370,7 +2618,7 @@ func _update_detail() -> void:
 		detail_skill2.text = _skill_label(f.skill3, 0.0, false) if f.skill3 != "" else ""
 		btn_bench.visible = false
 		btn_field.visible = true
-		btn_field.disabled = state != State.PREP or field.size() >= MAX_FIELD
+		btn_field.disabled = state != State.PREP or field.size() >= _party_limit()
 		btn_merge.disabled = state != State.PREP or not _can_merge(String(p["role"]), String(p["race"]), int(p["level"]))
 	else:
 		_show_detail_empty()
@@ -2383,7 +2631,7 @@ func _show_detail_content(visible: bool) -> void:
 
 func _show_detail_empty() -> void:
 	_show_detail_content(false)
-	detail_hint.text = "Select a character from the field or the inventory."
+	detail_hint.text = "Select a character from the party or the inventory."
 
 
 func _skill_label(skill_id: String, timer: float, active: bool) -> String:

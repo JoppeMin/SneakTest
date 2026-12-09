@@ -54,24 +54,25 @@ in CI instead, replace the artifact step with a Godot setup + export step.
 
 ## The loop
 
-1. **PREP** — start with **0 coins**. The **first capsule is free** whenever
-   your inventory is empty at the start of a run (a fresh game, or after a
-   total wipe with no unfielded survivors); the buy button turns **gold**. Buy /
-   open the capsule, deploy up to **5** characters, merge duplicates, then
-   **START RUN**.
+1. **PREP** — start with **0 coins** and a **party limit of 1**. The **first
+   capsule is free** whenever your inventory is empty at the start of a run (a
+   fresh game, or after a total wipe with no unfielded survivors); the buy button
+   turns **gold**. Buy/open the capsule, add characters to the **party**, merge
+   duplicates, then **START RUN**. The **skill tree** is the coin sink for extra
+   party slots and permanent upgrades.
 2. **RUNNING** — the flock roams and fights on its own. Capsules stay on sale
    (single or **10×**), but mid-run pulls go to the **inventory** — adding to
-   the field is prep-only. Enemies drop coins and rare run boosts; the flock
+   the party is prep-only. Enemies drop coins and rare run boosts; the flock
    bends to collect them.
 3. **RUN OVER** — death is permanent: a fallen character is gone, and there is
-   no revive. When the field is empty the run ends, spawning stops, and the
+   no revive. When the party is empty the run ends, spawning stops, and the
    **unfielded inventory** remains.
-4. **Next run** starts at **wave 0** again. Coins, unfielded roster and the
-   **best-wave money multiplier** persist.
+4. **Next run** starts at **wave 0** again. Coins, unfielded roster, skill-tree
+   levels and the **best-wave money multiplier** persist.
 
-> There is no auto-buy. The only automation is **Auto-merge**.
+> There is no auto-buy and no auto-merge. The only automation is **Quick buy**.
 
-![Prep: field of 5, level colours, bulk rolls](preview_prep.png)
+![Prep: party of 5, level colours, bulk rolls](preview_prep.png)
 
 ## Money multiplier
 
@@ -98,14 +99,14 @@ Merging can raise a character up to **level 10**. Levels raise HP, damage,
 attack speed, crit and move speed; level 3 unlocks the second skill.
 
 **Level colour ramp (0 → 10):** grey → green at 5 → golden yellow at 10. It is
-used on avatar level badges, the field-card top tick, inventory level text, the
+used on avatar level badges, the party-card top tick, inventory level text, the
 detail panel and the capsule result.
 
 The capsule price starts at 20 and rises by `floor(bought * 0.5)`, except the
 **first capsule is free** when your inventory is empty (the button is gold).
 **BUY 10** queues ten capsules in the machine; **OPEN 10 CAPSULES** shows what
 came out in a **best-first list** and adds them all to the inventory. The single
-capsule keeps its detail card with Add to field / Send to inventory.
+capsule keeps its detail card with Add to party / Send to inventory.
 
 The **Quick buy** toggle in the top bar skips the ready/reward pages: a purchase
 opens immediately, its pulls go to the inventory, and a small **rewards popup**
@@ -138,6 +139,9 @@ circling a fixed arena.
 
 Movement is a **classic Reynolds flock**:
 
+- base movement speed is **doubled for both sides**
+  (`CAConfig.GLOBAL.move_mult = 2.0`), so characters *and* enemies cross the map
+  twice as fast; skill-tree Move speed and the human conditional stack on top;
 - every fighter has its own velocity and steers with an acceleration limited by
   a max force; neighbours are sampled inside **100** units;
 - **separation** keeps close neighbours apart, **alignment** matches their
@@ -166,7 +170,7 @@ Level 1 skills are always available. At level 3 the second skill is added on top
 
 | Skill | Role / level | Effect | Cooldown |
 | --- | --- | --- | --- |
-| Stomp | Melee 1 | AoE damage around self | 5 s |
+| Stomp | Melee 1 | AoE damage + **knockback** around self | 5 s |
 | Rage | Melee 3 | All allies +50% crit for 5 s | 10 s |
 | Fireball | Mage 1 | Projectile with a small explosion | 10 s |
 | Heal | Mage 3 | Heals nearby allies for 25% max HP | 20 s |
@@ -174,44 +178,49 @@ Level 1 skills are always available. At level 3 the second skill is added on top
 | Volley Command | Ranger 3 | All allies double attack speed for 5 s | 15 s |
 
 Team buffs never stack: a second Rage/Volley only refreshes the duration.
+Each **party card shows both ability cooldowns** as a READY/seconds label plus a
+progress bar, so availability is visible without opening the detail panel.
 
-## Team & merging
+## Party & merging
 
-- Field cap **5**; extras wait in a **stacked inventory** (counts per
+- **The party limit starts at 1**; the **Party size** skill-tree node adds +1
+  per level (max 5). Extras wait in a **stacked inventory** (counts per
   role/race/level), so large numbers of capsules stay cheap to manage.
 - Merge requires the **same role, race and level**. Max level **10**.
-- A fielded character involved in a merge **stays on the field**.
-- **Auto-merge** merges every matching pair, including chains (two new Lv2s
-  become a Lv3), until nothing is left.
-- The flock's speed cap is the **average** of all fielded characters' move
-  speeds; a **cruise floor (60%)** keeps the party from stalling when its
-  steering forces cancel out.
+- A party member involved in a merge **stays in the party**.
+- **Merge all** (top bar) merges every matching pair, including chains (two new
+  Lv2s become a Lv3), until nothing is left; it is PREP-only.
+- The flock's speed cap is the **average** of the party's move speeds; a
+  **cruise floor (60%)** keeps it from stalling when its steering forces cancel.
 
-## Field / inventory
+## Party / inventory
 
-- Field cards show role, race, level and live HP. Click one for stats, skills
-  and cooldowns.
-- **Bench** moves a fielded character into the inventory (PREP only); **Field
-  one** deploys an inventory character during **PREP** if a slot is free.
-- **Merge** in the detail panel performs a manual merge; the auto-merge toggle
-  handles the rest.
+- Party cards show role, race, level, live HP and both **ability cooldowns**
+  (label + progress bar). Click one for stats, skills and cooldowns.
+- **Click a party card** to move that character to the inventory; **click an
+  inventory row** to add it to the party — a single click, PREP only. With the
+  party full the inventory click is refused.
+- The detail panel keeps **To inventory / To party** buttons and a manual
+  **Merge**.
+- **Merge all** (top bar) merges everything possible in one press; PREP only.
 - **Buying, opening and the 10× bulk open** work in **PREP and RUNNING**;
-  mid-run pulls go to the inventory. **Add to field** (capsule result) and
-  **Field one** (inventory) are **PREP-only**, as are bench and manual merge.
-  Auto-merge runs throughout.
+  mid-run pulls go to the inventory. **Add to party** (capsule result) and the
+  inventory **Party** action are **PREP-only**, as are bench and manual merge.
 
 ## Enemies, coins & run boosts
 
 - Enemies spawn around the moving party, just outside the camera view: grunts,
-  faster runners and tanky brutes. Wave scaling raises HP, damage, speed, spawn
-  rate/count and coin value.
+  faster runners and tanky brutes. Wave scaling raises HP, damage, speed and
+  spawn rate/count. **Every enemy drops exactly 1 coin** — the base drop no
+  longer scales; the money multiplier and the tree Coin value upgrade multiply
+  the amount banked.
 - Enemies always head for the **nearest living party member**. With nobody left
   they fall back to the party's last center — never a fixed map center.
-- **Every enemy drops a coin** worth its coin value × the money multiplier. The
-  flock's boids bend toward the nearest coin inside **400** units, but a
-  **boost pickup takes priority** over coins; characters collect a coin within
-  a generous **54** units (**52** for boosts). Coins are only banked when a
-  character touches them.
+- **Every enemy drops a coin**; pickup banks `1 × money multiplier × tree coin
+  bonus`. The flock's boids bend toward the nearest coin inside **400** units,
+  but a **boost pickup takes priority** over coins; characters collect a coin
+  within a generous **54** units (**52** for boosts, both raised by the tree
+  Pickup range node). Coins are only banked when a character touches them.
 - **5% of enemies** also drop a run-only stat boost, collected the same way:
   `DMG +10%`, `ATK SPD +8%`, `MOVE +8%`, `CRIT +2%`, `ARMOR +5%`. The collected
   totals appear in the **top-left RUN BOOSTS** panel in the arena. Boosts apply
@@ -220,30 +229,57 @@ Team buffs never stack: a second Rage/Volley only refreshes the duration.
 ## Death & game over
 
 - **Death is permanent.** A character whose HP reaches zero is removed from the
-  field on the spot — no revive, no bench. It does not return to the inventory.
-- When the **field becomes empty** (every fielded character has died), the run
-  ends: spawning stops, enemies/projectiles/pickups are cleared, and the run-over
+  party on the spot — no revive, no bench. It does not return to the inventory.
+- When the **party becomes empty** (every member has died), the run ends:
+  spawning stops, enemies/projectiles/pickups are cleared, and the run-over
   overlay appears. The **unfielded inventory is untouched**.
-- **Continue to prep** returns to the base; buy/open capsules, field a new team
+- **Continue to prep** returns to the base; buy/open capsules, fill a new party
   from the survivors and any new pulls, then **START RUN** starts again at wave 0
-  while keeping the money multiplier.
-- The **field cap is 5**. Capsules and the 10× bulk open are usable during a
-  run (new characters go to the inventory); adding to the field, bench and
-  manual merge are prep-only.
+  while keeping the money multiplier and skill-tree levels.
+- The **party limit is 1 + the Party size skill-tree level (max 5)**. Capsules
+  and the 10× bulk open are usable during a run (new characters go to the
+  inventory); adding to the party, bench and manual merge are prep-only.
 - If the wipe leaves **no unfielded survivors**, the next prep's first capsule
   is free again; if any inventory spares remain, the normal price applies.
 
+![Skill tree](preview_tree.png)
 ![Running](preview.png)
 ![Capsule result](preview_capsule.png)
 ![Run over](preview_gameover.png)
+
+## Skill tree (coin sink)
+
+Open **Skill tree** in the top bar during PREP. Upgrades are permanent for the
+session and bought with coins; **New Game** clears them.
+
+| Node | Levels | Effect | Costs |
+| --- | --- | --- | --- |
+| Party size | 4 | +1 party slot per level (party starts at 1, max 5) | 50 / 120 / 250 / 500 |
+| Coin value | 5 | +10% coin value per level | 40 / 80 / 160 / 320 / 640 |
+| Move speed | 5 | +6% party move speed per level | 40 / 80 / 160 / 320 / 640 |
+| Attack speed | 5 | +6% party attack speed per level | 40 / 80 / 160 / 320 / 640 |
+| Pickup range | 5 | +15% coin/boost pickup range per level | 30 / 60 / 120 / 240 / 480 |
+| Elven tempo | 1 | With 3+ elves in the party: +50% attack speed | 150 |
+| Orcish fury | 1 | With 3+ orcs in the party: double all damage | 150 |
+| Human stride | 1 | With 3+ humans in the party: +50% move speed | 150 |
+| Dwarven resilience | 1 | With 3+ dwarves in the party: regenerate 2% HP/s | 150 |
+
+- The four **conditional** skills must be bought first; they then activate only
+  while the party contains at least **3** of that race. The tree row marks them
+  **ACTIVE** when the condition is met.
+- Conditionals stack with the flat upgrades (e.g. Human stride multiplies the
+  Move speed node).
+- The tree is available in **PREP** (and after Continue); purchases are blocked
+  during a run.
 
 ## Tuning & extending
 
 **All balance numbers live in [`scripts/config.gd`](scripts/config.gd):**
 arena view, world size, camera follow, starting coins, capsule price + level
-rates + bulk count, team/field cap, pickups (coin/boost radii, weights, drop
-chance, stat amounts), classic boid weights, level scaling, role stats, race
-modifiers, skill numbers, enemy scaling/types, money multiplier, caps.
+rates + bulk count, party cap + **skill-tree costs/effects**, pickups (coin/boost
+radii, weights, drop chance, stat amounts), classic boid weights, **global 2×
+movement**, level scaling, role stats, race modifiers, skill numbers (incl. Stomp
+knockback), enemy scaling/types, money multiplier, caps.
 
 - **New role:** add role stats + `rank` (its line in the flock) +
   `skill1`/`skill3` ids to `CAConfig.ROLES`, then implement those skills.
@@ -254,15 +290,23 @@ modifiers, skill numbers, enemy scaling/types, money multiplier, caps.
   `CAConfig.WORLD` (map size/margins) and `CAConfig.CAMERA` (follow speed);
   each role's `rank` sets its line.
 - **Capsule drops:** edit `CAConfig.CAPSULE.level_rates` (the 70/25/4/0.95/0.05
-  table) and `bulk_count` (10). The **field cap** is `CAConfig.TEAM.max_field`
-  and `MAX_FIELD` in `main.gd` (both 5).
+  table) and `bulk_count` (10). The **party limit** is `1 + party skill-tree
+  level`, capped by `MAX_FIELD` (5); `CAConfig.TEAM.max_field` is that max.
+- **Skill tree:** edit `CAConfig.SKILL_TREE` (labels, descriptions, max levels,
+  per-level costs). `main.gd` has `_party_limit()` / `_tree_*_mult()` for the
+  effects and `_refresh_tree()` / `_buy_tree_node()` for the UI.
+- **Movement speed:** the 2× base is `CAConfig.GLOBAL.move_mult`; the tree Move
+  speed node and the Humans conditional multiply it.
+- **Coins:** every enemy's base drop is fixed at 1 (`_spawn_enemy`); the money
+  multiplier and `_tree_coin_mult()` scale the banked value.
 - **Free first capsule:** `CAConfig.START.coins` is **0**. The main arms the
   free capsule when the inventory is empty at the start of a run and consumes
   it on the first purchase or inventory add; the golden button styling lives in
   `_update_buttons`.
 - **Coins & boosts:** edit `CAConfig.PICKUPS` (attraction/pickup radii, the
   coin/boost weights — boosts outrank coins — the 5% drop chance, the stat
-  amounts and colours).
+  amounts and colours); the tree Pickup range / Coin value nodes scale these.
+  The enemy base coin is fixed at 1.
 - **New skill:** add numbers to `CAConfig.SKILLS` and an inner class in
   [`scripts/skills.gd`](scripts/skills.gd) with `cast(fighter, game) -> bool`;
   register it in `CASkills.all()` and point a role at it. Returning `false`
@@ -276,16 +320,16 @@ modifiers, skill numbers, enemy scaling/types, money multiplier, caps.
 | --- | --- |
 | [project.godot](project.godot) | Godot project (1280×900, GL Compatibility) |
 | [scenes/main.tscn](scenes/main.tscn) | Main Control scene |
-| [scripts/main.gd](scripts/main.gd) | States, economy, levels, bulk capsules, boids, camera, pickups, combat, UI |
-| [scripts/config.gd](scripts/config.gd) | **All balance numbers**, capsule drops, pickups, world + flock |
-| [scripts/fighter.gd](scripts/fighter.gd) | Fielded character stats + velocity |
-| [scripts/enemy.gd](scripts/enemy.gd) | Enemy data |
+| [scripts/main.gd](scripts/main.gd) | States, economy, party, skill tree, merge-all, levels, bulk capsules, boids, camera, pickups, combat, UI |
+| [scripts/config.gd](scripts/config.gd) | **All balance numbers**, capsule drops, skill tree, pickups, world + flock |
+| [scripts/fighter.gd](scripts/fighter.gd) | Party character stats + velocity |
+| [scripts/enemy.gd](scripts/enemy.gd) | Enemy data (incl. knockback) |
 | [scripts/skill.gd](scripts/skill.gd) | Skill base class |
 | [scripts/skills.gd](scripts/skills.gd) | All six skills |
 | [scripts/arena_view.gd](scripts/arena_view.gd) | Camera/world, coins/boosts, run-boost panel, clicks |
 | [scripts/ui.gd](scripts/ui.gd) | Theme, level colours, drawing helpers |
 | [scripts/avatar.gd](scripts/avatar.gd) | Role/race avatar control |
-| [scripts/field_card.gd](scripts/field_card.gd) | Field slot card + level colour tick |
+| [scripts/field_card.gd](scripts/field_card.gd) | Party card: role/race/level, HP, both cooldown bars |
 | [scripts/capsule_visual.gd](scripts/capsule_visual.gd) | Capsule machine art |
 | [export_presets.cfg](export_presets.cfg) | Single-threaded Web preset |
 | `docs/` | Exported Web build |
@@ -304,26 +348,41 @@ modifiers, skill numbers, enemy scaling/types, money multiplier, caps.
   - with **Quick buy** on, **BUY 10** skipped the ready/reward page (stock 0),
     put all ten pulls in the inventory, and showed a 10-row bottom-right popup
     for 4 s (hidden after 5 s), sorted best-first with the top row **BEST**;
-  - the best four were fielded (cap 5);
+  - the best four joined the party (cap 5);
   - capsule level rolls over **200,000** samples landed at **70.1 / 24.9 / 4.0 /
     0.94 / 0.055 %**, matching 70/25/4/0.95/0.05;
   - buying/opening a capsule **during the run** put the pull in the inventory
-    (Add to field / Field are prep-only);
+    (Add to party / Party are prep-only);
   - a spawned coin paid **+25** on pickup and a spawned boost added
     **DMG +10%** to `run_buffs`;
-  - a forced wipe dropped the field to 0, set **GAME OVER**, kept the 6
+  - a forced wipe dropped the party to 0, set **GAME OVER**, kept the 6
     unfielded inventory characters, and cleared the run boosts; **Continue**
     returned to prep.
+- New-systems test:
+  - the **party limit** started at **1**; clicking an inventory row added the
+    character, clicking its party card moved it back, and a second add was
+    refused at cap 1;
+  - buying **Party size** once raised the cap to **2** (coins 9950);
+  - conditionals with the tree bought: **3 elves** (+Elven tempo) → attack ×1.5;
+    **3 orcs** (+Orcish fury) → damage ×2.0; **3 humans** (+Human stride) → move
+    ×1.5; **3 dwarves** (+Dwarven resilience) → **75 → 78 HP** in 1 s (2% of
+    150);
+  - **Merge all** reduced 3 inventory units to 2 and produced a Lv2;
+  - the **coin drop** was the fixed base **1 × money_mult 2 → 2**;
+  - **Stomp** applied a **340** knockback; a stationary enemy 30 units away was
+    pushed to **64** units after 0.1 s;
+  - movement: a Lv1 melee/human had **124** move (62 base × 2) vs the enemy base
+    **68**;
+  - the **skill tree** rendered all 9 rows; purchases are blocked during a run.
 - The camera tracked the living flock centroid (`(1182.8, 1081.9)` vs
   `(1182.4, 1087.8)`, ~6 units) while the boids roamed the 2400 × 1600 map.
 - A 20 s movement test with a coin 60 units away and a boost 170 units away
-  collected the **boost first** (priority over coins) and held the average
-  character speed at the **37.2** floor (60% of 62) with a 39.1 mean; before
-  the per-character floor the minimum dipped to 19.5.
+  collected the **boost first** (priority over coins) and held the **60% cruise
+  floor** of the doubled speed cap.
 - Enemy avoidance: with a stationary enemy **60** units from the party and a
   coin **50** units beyond it, the party backed off to **110** units and left
   the coin uncollected (0 coins, 1 pickup left).
-- A mixed field (Lv1–Lv10 demo) was rendered to check the grey→green→gold
-  level ramp, the 5/5 field cap, the coin/boost pickups, the top-left RUN
-  BOOSTS panel and the rare Lv5 capsule result.
+- A mixed party (Lv1–Lv10 demo) was rendered to check the grey→green→gold
+  level ramp, the 5/5 party cap, the party-card cooldowns, the coin/boost
+  pickups, the top-left RUN BOOSTS panel and the rare Lv5 capsule result.
 - The Web export loads (`index.wasm`/`index.pck` served, Godot boot screen).

@@ -21,3 +21,4 @@ var attack_timer := 0.0
 var hit_flash := 0.0
 var dead := false
 var jitter := 0.0
+var knockback := Vector2.ZERO

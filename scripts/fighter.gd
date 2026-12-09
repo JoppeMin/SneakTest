@@ -56,7 +56,7 @@ func recompute_stats() -> void:
 	damage = float(base["damage"]) * power * float(race_data["damage"])
 	attack_interval = float(base["interval"]) / as_mult / float(race_data["attack_speed"])
 	attack_range = float(base["range"])
-	move_speed = float(base["move"]) * (1.0 + float(CAConfig.LEVEL["move_step"]) * l)
+	move_speed = float(base["move"]) * (1.0 + float(CAConfig.LEVEL["move_step"]) * l) * float(CAConfig.GLOBAL["move_mult"])
 	crit = minf(1.0, float(base["crit"]) + float(CAConfig.LEVEL["crit_step"]) * l)
 	cooldown_mult = float(race_data["cooldown"])
 	damage_taken = float(race_data["damage_taken"])

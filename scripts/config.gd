@@ -24,6 +24,11 @@ const CAMERA := {
 	"follow_speed": 3.2,
 }
 
+## Global movement multiplier applied to both sides' base speed.
+const GLOBAL := {
+	"move_mult": 2.0,
+}
+
 ## Classic Reynolds boids: every fighter steers by separation, alignment and
 ## cohesion, plus a shared wander goal and a weak role-rank preference
 ## (melee front, mages middle, rangers back).
@@ -57,6 +62,47 @@ const CAPSULE := {
 	"price_step": 0.5,
 	"bulk_count": 10,
 	"level_rates": {1: 70, 2: 25, 3: 4, 4: 0.95, 5: 0.05},
+}
+
+## Permanent coin sink between runs. `costs` is the price of each level.
+## Party size starts at 1 (base) and each level adds one slot (max 5).
+const SKILL_TREE := {
+	"party": {
+		"label": "Party size", "desc": "+1 party slot", "max_level": 4,
+		"costs": [50, 120, 250, 500],
+	},
+	"coin": {
+		"label": "Coin value", "desc": "+10% coin value per level", "max_level": 5,
+		"costs": [40, 80, 160, 320, 640],
+	},
+	"move": {
+		"label": "Move speed", "desc": "+6% party move speed per level", "max_level": 5,
+		"costs": [40, 80, 160, 320, 640],
+	},
+	"attack": {
+		"label": "Attack speed", "desc": "+6% party attack speed per level", "max_level": 5,
+		"costs": [40, 80, 160, 320, 640],
+	},
+	"pickup": {
+		"label": "Pickup range", "desc": "+15% coin & boost pickup range per level", "max_level": 5,
+		"costs": [30, 60, 120, 240, 480],
+	},
+	"elves": {
+		"label": "Elven tempo", "desc": "With 3+ elves in the party: +50% attack speed", "max_level": 1,
+		"costs": [150],
+	},
+	"orcs": {
+		"label": "Orcish fury", "desc": "With 3+ orcs in the party: double all damage", "max_level": 1,
+		"costs": [150],
+	},
+	"humans": {
+		"label": "Human stride", "desc": "With 3+ humans in the party: +50% move speed", "max_level": 1,
+		"costs": [150],
+	},
+	"dwarves": {
+		"label": "Dwarven resilience", "desc": "With 3+ dwarves in the party: regenerate 2% HP/s", "max_level": 1,
+		"costs": [150],
+	},
 }
 
 ## Ground pickups. Every enemy drops a coin; a small fraction also drops a
@@ -147,7 +193,7 @@ const RACES := {
 const SKILLS := {
 	"stomp": {
 		"name": "Stomp", "min_level": 1, "cooldown": 5.0,
-		"radius": 84.0, "damage_mult": 2.0,
+		"radius": 84.0, "damage_mult": 2.0, "knockback": 340.0,
 	},
 	"rage": {
 		"name": "Rage", "min_level": 3, "cooldown": 10.0,
@@ -192,6 +238,7 @@ const ENEMIES := {
 
 	"attack_range": 30.0,
 	"attack_interval": 0.9,
+	"knockback_decay": 900.0,
 
 	"types": {
 		"grunt": {

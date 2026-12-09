@@ -19,6 +19,9 @@ class Stomp extends CASkill:
 			return false
 		for e in targets:
 			game.hit_enemy(e, fighter.damage * float(data["damage_mult"]), fighter, false)
+			var away: Vector2 = e.position - fighter.position
+			if away.length() > 0.001:
+				e.knockback = away.normalized() * float(data["knockback"])
 		game.add_effect("ring", fighter.position, float(data["radius"]), Color(1.0, 0.62, 0.42), 0.35)
 		return true
 
