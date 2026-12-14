@@ -164,6 +164,9 @@ func _ready() -> void:
 	if loaded:
 		_flash_status("Progress loaded.")
 		_refresh_ui()
+	if OS.has_feature("web") and not OS.is_userfs_persistent():
+		push_warning("Capsule Arena: browser storage is unavailable; progress will not persist.")
+		_flash_status("Browser storage unavailable — progress will not persist.")
 	set_process(true)
 
 
