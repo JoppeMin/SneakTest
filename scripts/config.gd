@@ -130,6 +130,14 @@ const PICKUPS := {
 	},
 }
 
+## Collected coins arc ("slerp") to the coin counter before the value is banked.
+const COIN_FLY := {
+	"duration": 0.32,
+	"radius": 6.0,
+	"arc_fraction": 0.22,
+	"arc_max": 150.0,
+}
+
 const TEAM := {
 	"max_field": 5,
 	"revive_time": 10.0,

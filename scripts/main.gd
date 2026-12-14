@@ -31,6 +31,7 @@ var buffs := {"rage_until": 0.0, "volley_until": 0.0}
 # --- run pickups / boosts ---------------------------------------------------
 var pickups: Array = []
 var run_buffs := {"damage": 0.0, "attack_speed": 0.0, "move": 0.0, "crit": 0.0, "armor": 0.0}
+var coin_fly: Array = []
 
 # --- flocking / camera ------------------------------------------------------
 var camera_center := Vector2.ZERO
@@ -77,6 +78,7 @@ var quick_popup: PanelContainer
 var quick_popup_title: Label
 var quick_popup_list: VBoxContainer
 var quick_popup_timer := 0.0
+var coin_layer: CACoinFlyLayer
 
 var detail_content: VBoxContainer
 var detail_hint: Label
@@ -149,6 +151,10 @@ func _ready() -> void:
 	skills = CASkills.all()
 	theme = CAUi.make_theme()
 	_build_ui()
+	coin_layer = CACoinFlyLayer.new()
+	coin_layer.game = self
+	add_child(coin_layer)
+	coin_layer.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	_refresh_money_mult()
 	_reset_flock()
 	_refresh_ui()
@@ -834,6 +840,9 @@ func _tick(delta: float) -> void:
 
 	_update_effects(delta)
 	_update_damage_texts(delta)
+	_update_coin_fly(delta)
+	if coin_layer != null:
+		coin_layer.queue_redraw()
 
 	_update_ui(delta)
 
@@ -1161,6 +1170,7 @@ func _on_start_run() -> void:
 
 
 func _start_run() -> void:
+	_flush_coin_fly()
 	state = State.RUNNING
 	time = 0.0
 	wave = 0
@@ -1197,6 +1207,7 @@ func _check_gameover() -> void:
 func _end_run() -> void:
 	if state != State.RUNNING:
 		return
+	_flush_coin_fly()
 	state = State.GAMEOVER
 	gameover_wave = wave
 	if wave > best_wave:
@@ -1312,6 +1323,7 @@ func _on_extract_party() -> void:
 	tree_overlay.visible = false
 	merge_overlay.visible = false
 	merge_pending = {}
+	_flush_coin_fly()
 	_clear_run_progress()
 	state = State.PREP
 	selected_field_id = -1
@@ -1384,6 +1396,7 @@ func _on_reset_confirmed() -> void:
 	tree_overlay.visible = false
 	merge_overlay.visible = false
 	level_overlay.visible = false
+	coin_fly.clear()
 	merge_pending = {}
 	merge_all_mode = false
 	merge_all_done = 0
@@ -2800,7 +2813,7 @@ func _collect_pickups() -> void:
 			continue
 		if is_coin:
 			var value := float(pickup["value"])
-			coins += value
+			_spawn_coin_flight(pickup_pos, value)
 			_add_damage_text(pickup_pos + Vector2(0.0, -14.0), "+" + _format_coin_amount(value), CAUi.GOLD, false)
 			add_effect("ring", pickup_pos, 18.0, CAUi.GOLD, 0.3)
 		else:
@@ -2922,6 +2935,63 @@ func _update_damage_texts(delta: float) -> void:
 		text["pos"] = position
 		if float(text["t"]) >= float(text["duration"]):
 			damage_texts.remove_at(i)
+
+
+func _spawn_coin_flight(world_position: Vector2, value: float) -> void:
+	var start := world_position
+	if arena != null:
+		start = arena.world_to_global(world_position)
+	coin_fly.append({
+		"start": start,
+		"value": value,
+		"age": 0.0,
+		"duration": float(CAConfig.COIN_FLY["duration"]),
+		"radius": float(CAConfig.COIN_FLY["radius"]),
+	})
+
+
+func _update_coin_fly(delta: float) -> void:
+	if coin_fly.is_empty():
+		return
+	for i in range(coin_fly.size() - 1, -1, -1):
+		var entry: Dictionary = coin_fly[i]
+		entry["age"] = float(entry["age"]) + delta
+		if float(entry["age"]) >= float(entry["duration"]):
+			coins += float(entry["value"])
+			coin_fly.remove_at(i)
+
+
+func _flush_coin_fly() -> void:
+	for entry in coin_fly:
+		coins += float(entry["value"])
+	coin_fly.clear()
+
+
+func _coin_target_position() -> Vector2:
+	if lbl_coins == null:
+		return Vector2.ZERO
+	return lbl_coins.get_global_rect().get_center()
+
+
+## Position along the coin flight at normalized time t. The path is a circular
+## arc: both endpoints are slerped around a pivot below the chord, so the coin
+## bows upward while it flies to the counter.
+func _coin_fly_position(entry: Dictionary, t: float) -> Vector2:
+	var from: Vector2 = entry["start"]
+	var to := _coin_target_position()
+	var delta := to - from
+	if delta.length() < 0.5:
+		return to
+	var mid := (from + to) * 0.5
+	var perp := delta.orthogonal().normalized()
+	if perp.y < 0.0:
+		perp = -perp
+	var bend := minf(delta.length() * float(CAConfig.COIN_FLY["arc_fraction"]), float(CAConfig.COIN_FLY["arc_max"]))
+	var pivot := mid + perp * bend
+	var a := from - pivot
+	var b := to - pivot
+	var w := t * t * (3.0 - 2.0 * t)
+	return pivot + a.slerp(b, w)
 
 
 # ===========================================================================

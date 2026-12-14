@@ -165,6 +165,12 @@ func _visible(position: Vector2, margin: float) -> bool:
 	return _view_world.grow(margin).has_point(position)
 
 
+## Converts a world position to canvas/global coordinates for the coin flight
+## overlay. Uses the transform from the latest draw.
+func world_to_global(world_position: Vector2) -> Vector2:
+	return get_global_transform() * (_origin + world_position * _scale)
+
+
 func _draw_enemies() -> void:
 	for e: CAEnemy in game.enemies:
 		if e.dead or not _visible(e.position, e.radius + 18.0):

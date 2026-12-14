@@ -244,11 +244,13 @@ progress bar, so availability is visible without opening the detail panel.
   the amount banked.
 - Enemies always head for the **nearest living party member**. With nobody left
   they fall back to the party's last center — never a fixed map center.
-- **Every enemy drops a coin**; pickup banks `1 × money multiplier × tree coin
-  bonus`. The flock's boids bend toward the nearest coin inside **400** units,
-  but a **boost pickup takes priority** over coins; characters collect a coin
-  within a generous **54** units (**52** for boosts, both raised by the tree
-  Pickup range node). Coins are only banked when a character touches them.
+- **Every enemy drops a coin**; the flock's boids bend toward the nearest coin
+  inside **400** units, but a **boost pickup takes priority** over coins;
+  characters collect a coin within a generous **54** units (**52** for boosts,
+  both raised by the tree Pickup range node). When a character touches a coin,
+  a coin graphic **slerps along an arc to the COINS counter** and the balance
+  updates on arrival, banking `1 × money multiplier × tree coin bonus`. Coins
+  are only collected when a character touches them.
 - **5% of enemies** also drop a run-only stat boost, collected the same way:
   `DMG +10%`, `ATK SPD +8%`, `MOVE +8%`, `CRIT +2%`, `ARMOR +5%`. The collected
   totals appear in the **top-left RUN BOOSTS** panel in the arena. Boosts apply
@@ -363,6 +365,10 @@ knockback), enemy scaling/types, money multiplier, caps.
   coin/boost weights — boosts outrank coins — the 5% drop chance, the stat
   amounts and colours); the tree Pickup range / Coin value nodes scale these.
   The enemy base coin is fixed at 1.
+- **Coin flight:** edit `CAConfig.COIN_FLY` (`duration` 0.32 s, `radius`,
+  `arc_fraction` / `arc_max`). The arc is computed with `Vector2.slerp` around
+  a pivot below the chord in `_coin_fly_position()`; the overlay is
+  `scripts/coin_fly_layer.gd`.
 - **New skill:** add numbers to `CAConfig.SKILLS` and an inner class in
   [`scripts/skills.gd`](scripts/skills.gd) with `cast(fighter, game) -> bool`;
   register it in `CASkills.all()` and point a role at it. Returning `false`
@@ -382,7 +388,8 @@ knockback), enemy scaling/types, money multiplier, caps.
 | [scripts/enemy.gd](scripts/enemy.gd) | Enemy data (incl. knockback) |
 | [scripts/skill.gd](scripts/skill.gd) | Skill base class |
 | [scripts/skills.gd](scripts/skills.gd) | All six skills |
-| [scripts/arena_view.gd](scripts/arena_view.gd) | Camera/world, coins/boosts, run-boost panel, clicks |
+| [scripts/arena_view.gd](scripts/arena_view.gd) | Camera/world, coins/boosts, world-to-screen conversion, run-boost panel, clicks |
+| [scripts/coin_fly_layer.gd](scripts/coin_fly_layer.gd) | Full-screen coin-flight overlay drawn on top of the UI |
 | [scripts/ui.gd](scripts/ui.gd) | Theme, level colours, drawing helpers |
 | [scripts/avatar.gd](scripts/avatar.gd) | Role/race avatar control |
 | [scripts/field_card.gd](scripts/field_card.gd) | Party card: role/race/level, stars, HP/XP bars, both cooldown bars |
@@ -410,8 +417,8 @@ knockback), enemy scaling/types, money multiplier, caps.
     0.94 / 0.055 %**, matching 70/25/4/0.95/0.05;
   - buying/opening a capsule **during the run** put the pull in the inventory
     (Add to party / Party are prep-only);
-  - a spawned coin paid **+25** on pickup and a spawned boost added
-    **DMG +10%** to `run_buffs`;
+  - a spawned coin paid **+25** after its flight to the counter and a spawned
+    boost added **DMG +10%** to `run_buffs`;
   - a forced wipe dropped the party to 0, set **GAME OVER**, kept the 6
     unfielded inventory characters, and cleared the run boosts; **Continue**
     returned to prep.
@@ -474,4 +481,12 @@ knockback), enemy scaling/types, money multiplier, caps.
     — to the inventory, cleared enemies/projectiles/pickups/run buffs, reset
     time/wave/kills to 0, and kept coins 123.45, best wave 6, multiplier x1.36
     and the skill-tree level; the next Start Run began at LEVEL 1, WAVE 1 / 3.
+- **Coin flight animation (current build):**
+  - a 2.5-coin pickup left the balance at 10.0 immediately; after 0.16 s it
+    was still 10.0, and after 0.33 s it was 12.5 with the flight queue empty;
+  - the path started at the pickup, ended at the COINS label centre, and its
+    midpoint was **179 units off the straight chord** (an arc, not a lerp);
+  - two pending flights (3.5 + 1.25) were banked by the flush path used at run
+    end/extraction; an extraction during a pending 5.0 flight banked it
+    (coins 21.25 → 26.25).
 - The Web export loads (`index.wasm`/`index.pck` served, Godot boot screen).
