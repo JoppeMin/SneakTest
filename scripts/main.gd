@@ -794,6 +794,11 @@ func _build_merge_slot(parent: HBoxContainer, kicker: String, highlight: bool) -
 	var kicker_label := _label(kicker, 9, CAUi.ACCENT if highlight else CAUi.MUTED)
 	kicker_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	box.add_child(kicker_label)
+	# Clearance for the avatar's level badge, which draws above the circle.
+	var avatar_spacer := Control.new()
+	avatar_spacer.custom_minimum_size = Vector2(0.0, 12.0)
+	avatar_spacer.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	box.add_child(avatar_spacer)
 	var avatar := CAAvatar.new()
 	avatar.custom_minimum_size = Vector2(72, 72)
 	avatar.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
