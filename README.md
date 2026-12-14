@@ -298,7 +298,7 @@ progress bar, so availability is visible without opening the detail panel.
 ## Skill tree (coin sink)
 
 Open **Skill tree** in the top bar during PREP. Upgrades are permanent for the
-session and bought with coins; **New Game** clears them.
+session and bought with coins; **Settings → Clear current progress** clears them.
 
 | Node | Levels | Effect | Costs |
 | --- | --- | --- | --- |
@@ -318,7 +318,39 @@ session and bought with coins; **New Game** clears them.
 - Conditionals stack with the flat upgrades (e.g. Human stride multiplies the
   Move speed node).
 - The tree can be opened **at any time, including mid-run**; purchases apply
-  immediately while the run continues behind the overlay. **New Game** clears it.
+  immediately while the run continues behind the overlay.
+  **Settings → Clear current progress** clears it.
+
+## Saving & settings
+
+- Progress **auto-saves to `user://capsule_arena_save.json` every 5 seconds**
+  and immediately on key actions: capsule buys/opens/claims, merges, skill-tree
+  purchases, party changes, level checkpoints, Keep going, extraction, game
+  over and Continue. On desktop the file is in Godot's user-data folder; the
+  **Web build uses the same `user://` path, which Godot persists in the
+  browser's IndexedDB** for that site/origin, so progress survives reloads and
+  refreshes. Clearing site data clears it.
+- Saved state includes coins (including coins still flying to the counter),
+  best wave / money multiplier, capsule purchases and stock, a pending capsule
+  result, the free-capsule flag, Quick buy, skill-tree levels, every party and
+  inventory character, and an active run (time, kills, spawn timer, run boosts,
+  Rage/Volley timers, level prompt).
+- Loading an active run resumes it at the same time/wave with the party's HP,
+  position and ability timers. Enemies, projectiles, pickups and visual effects
+  are transient and clear/respawn. A pending capsule result goes to the
+  inventory. A save made on the game-over screen reopens in PREP.
+- **Tolerant saves:** character records store only role/race ids and
+  progression values (level, XP, stars) — never derived stats — so balance and
+  stat changes recalculate automatically. Unknown roles/races fall back to the
+  first configured one instead of dropping the character; levels, XP and stars
+  clamp to current caps; if the party cap shrinks, extra party members move to
+  the inventory; unknown skill-tree nodes are ignored. The file carries
+  `format`/`version` fields and a migration hook in `CASaveData.migrate()`.
+  When changing the schema, bump `CASaveData.VERSION` and add a migration
+  instead of deleting old progress.
+- **Settings → Clear current progress** asks for confirmation, resets the
+  session (coins, roster, skill tree, best wave, capsule purchases, Quick buy)
+  and replaces the save with a fresh one.
 
 ## Tuning & extending
 
@@ -369,6 +401,11 @@ knockback), enemy scaling/types, money multiplier, caps.
   `arc_fraction` / `arc_max`). The arc is computed with `Vector2.slerp` around
   a pivot below the chord in `_coin_fly_position()`; the overlay is
   `scripts/coin_fly_layer.gd`.
+- **Saving:** `scripts/save_data.gd` (`CASaveData`) owns the path, format,
+  version, JSON IO and migration hook. `main.gd` has `_save_progress()`,
+  `_load_progress()`, `_sanitize_unit_data()` and the 5 s autosave trigger.
+  Bump `CASaveData.VERSION` and add a block in `migrate()` when changing the
+  save schema.
 - **New skill:** add numbers to `CAConfig.SKILLS` and an inner class in
   [`scripts/skills.gd`](scripts/skills.gd) with `cast(fighter, game) -> bool`;
   register it in `CASkills.all()` and point a role at it. Returning `false`
@@ -395,6 +432,7 @@ knockback), enemy scaling/types, money multiplier, caps.
 | [scripts/field_card.gd](scripts/field_card.gd) | Party card: role/race/level, stars, HP/XP bars, both cooldown bars |
 | [scripts/star_row.gd](scripts/star_row.gd) | Reusable three-star tier control |
 | [scripts/capsule_visual.gd](scripts/capsule_visual.gd) | Capsule machine art |
+| [scripts/save_data.gd](scripts/save_data.gd) | Versioned save file IO, schema version and migration hook |
 | [export_presets.cfg](export_presets.cfg) | Single-threaded Web preset |
 | `docs/` | Exported Web build |
 
@@ -489,4 +527,17 @@ knockback), enemy scaling/types, money multiplier, caps.
   - two pending flights (3.5 + 1.25) were banked by the flush path used at run
     end/extraction; an extraction during a pending 5.0 flight banked it
     (coins 21.25 → 26.25).
+- **Save/load (current build):**
+  - a saved run resumed as RUNNING with time 77.7, wave 4, kills 23, spawn
+    timer 1.2, best wave 4 / multiplier 1.24, coins 434.6 (including a 2.5
+    in-flight coin), capsule stock 2, Quick buy, both tree levels, 2 party
+    members with HP/position/timers, 4 inventory units (including the pending
+    capsule result), and restored run boosts and Rage/Volley timers;
+  - Clear current progress reset memory and wrote a fresh save; reloading was
+    fresh;
+  - a synthetic version-99 save with an unknown role/race, level 99, tier 99,
+    excessive XP, an unknown tree node, 7 party members with cap 5 and a
+    character missing tier/xp fields loaded with fallbacks/clamps; no progress
+    was wiped and 2 overflow heroes moved to the inventory;
+  - corrupt JSON fell back to a fresh session.
 - The Web export loads (`index.wasm`/`index.pck` served, Godot boot screen).

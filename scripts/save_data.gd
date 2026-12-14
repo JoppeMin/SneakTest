@@ -1,0 +1,69 @@
+class_name CASaveData
+extends RefCounted
+
+## Versioned progression save.
+##
+## The file lives under user://, which is a normal file on desktop and Godot's
+## IndexedDB-backed persistent filesystem in the Web build. Character entries
+## store only content ids and progression values (role, race, level, xp, tier),
+## never derived stats, so stat/balance changes recalculate automatically.
+
+const FORMAT := "capsule_arena"
+const VERSION := 1
+const SAVE_PATH := "user://capsule_arena_save.json"
+const AUTOSAVE_SECONDS := 5.0
+
+
+static func read_save() -> Dictionary:
+	if not FileAccess.file_exists(SAVE_PATH):
+		return {}
+	var file := FileAccess.open(SAVE_PATH, FileAccess.READ)
+	if file == null:
+		return {}
+	var text := file.get_as_text()
+	file.close()
+	var json := JSON.new()
+	if json.parse(text) != OK:
+		push_warning("Capsule Arena: save file is not valid JSON; starting fresh.")
+		return {}
+	var parsed = json.data
+	if typeof(parsed) != TYPE_DICTIONARY:
+		push_warning("Capsule Arena: save file is unreadable; starting fresh.")
+		return {}
+	var data: Dictionary = parsed
+	if String(data.get("format", "")) != FORMAT:
+		return {}
+	return migrate(data)
+
+
+static func write_save(data: Dictionary) -> bool:
+	var payload := data.duplicate(true)
+	payload["format"] = FORMAT
+	payload["version"] = VERSION
+	payload["saved_at"] = Time.get_unix_time_from_system()
+	payload["engine"] = String(Engine.get_version_info().get("string", ""))
+	var file := FileAccess.open(SAVE_PATH, FileAccess.WRITE)
+	if file == null:
+		push_warning("Capsule Arena: could not write save (%s)." % error_string(FileAccess.get_open_error()))
+		return false
+	file.store_string(JSON.stringify(payload, "\t"))
+	file.close()
+	return true
+
+
+static func erase_save() -> void:
+	if FileAccess.file_exists(SAVE_PATH):
+		DirAccess.remove_absolute(ProjectSettings.globalize_path(SAVE_PATH))
+
+
+## Schema migration hook. Add one block per version bump and upgrade in place.
+## Prefer keeping unknown keys and falling back to defaults: the loader reads
+## every field defensively so old saves keep working after content changes.
+static func migrate(data: Dictionary) -> Dictionary:
+	var version := int(data.get("version", 1))
+	# if version < 2:
+	#     ... upgrade v1 -> v2 ...
+	if version < 1:
+		version = 1
+	data["version"] = version
+	return data

@@ -67,6 +67,7 @@ var detail_dirty := true
 var status_override := ""
 var status_timer := 0.0
 var gameover_wave := 0
+var save_timer := 0.0
 
 # --- UI references ----------------------------------------------------------
 var arena: CAArenaView
@@ -118,6 +119,7 @@ var lbl_price: Label
 var quick_buy_check: CheckButton
 var btn_merge_all: Button
 var btn_tree: Button
+var btn_settings: MenuButton
 var tree_overlay: Control
 var tree_coins: Label
 var tree_list: VBoxContainer
@@ -155,14 +157,24 @@ func _ready() -> void:
 	coin_layer.game = self
 	add_child(coin_layer)
 	coin_layer.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	var loaded := _load_progress()
 	_refresh_money_mult()
 	_reset_flock()
 	_refresh_ui()
+	if loaded:
+		_flash_status("Progress loaded.")
+		_refresh_ui()
 	set_process(true)
 
 
 func _process(delta: float) -> void:
 	_tick(delta)
+
+
+func _notification(what: int) -> void:
+	if what == NOTIFICATION_WM_CLOSE_REQUEST or what == NOTIFICATION_APPLICATION_PAUSED or what == NOTIFICATION_APPLICATION_FOCUS_OUT:
+		if is_node_ready():
+			_save_progress()
 
 
 # ===========================================================================
@@ -246,8 +258,12 @@ func _build_ui() -> void:
 	quick_buy_check.toggled.connect(_on_quick_buy_toggled)
 	top_h.add_child(quick_buy_check)
 
-	var new_game_btn := _button("New Game", _on_new_game)
-	top_h.add_child(new_game_btn)
+	btn_settings = MenuButton.new()
+	btn_settings.text = "Settings"
+	var settings_popup := btn_settings.get_popup()
+	settings_popup.add_item("Clear current progress", 0)
+	settings_popup.id_pressed.connect(_on_settings_menu_pressed)
+	top_h.add_child(btn_settings)
 
 	_build_status_strip(root_box)
 
@@ -771,11 +787,11 @@ func _build_overlays() -> void:
 	merge_confirm.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	merge_actions.add_child(merge_confirm)
 
-	# new game confirm
+	# clear-progress confirm (opened from the Settings menu)
 	new_game_dialog = ConfirmationDialog.new()
-	new_game_dialog.title = "New Game"
-	new_game_dialog.dialog_text = "Reset the whole session?\nCoins, roster, best wave and money multiplier will be cleared."
-	new_game_dialog.ok_button_text = "Reset"
+	new_game_dialog.title = "Clear current progress"
+	new_game_dialog.dialog_text = "Clear all saved progress?\nCoins, roster, skill-tree levels, capsule purchases and the best-wave multiplier will be reset."
+	new_game_dialog.ok_button_text = "Clear progress"
 	new_game_dialog.cancel_button_text = "Cancel"
 	new_game_dialog.confirmed.connect(_on_reset_confirmed)
 	add_child(new_game_dialog)
@@ -830,6 +846,11 @@ func _build_merge_slot(parent: HBoxContainer, kicker: String, highlight: bool) -
 #  Tick
 # ===========================================================================
 func _tick(delta: float) -> void:
+	save_timer += delta
+	if save_timer >= CASaveData.AUTOSAVE_SECONDS:
+		save_timer = 0.0
+		_save_progress()
+
 	status_timer = maxf(0.0, status_timer - delta)
 	if status_timer <= 0.0:
 		status_override = ""
@@ -866,6 +887,7 @@ func _tick_run(delta: float) -> void:
 	if wave > 0 and wave % per_level == 0 and wave != last_level_prompt_wave:
 		last_level_prompt_wave = wave
 		_open_level_prompt()
+		_save_progress()
 		return
 
 	_update_spawns(delta)
@@ -966,6 +988,7 @@ func _on_buy_pressed() -> void:
 	else:
 		capsule_stock += 1
 	_refresh_ui()
+	_save_progress()
 
 
 func _on_buy10_pressed() -> void:
@@ -991,6 +1014,7 @@ func _on_buy10_pressed() -> void:
 		capsule_stock += int(CAConfig.CAPSULE["bulk_count"])
 		_flash_status("10 capsules ready — open them.")
 	_refresh_ui()
+	_save_progress()
 
 
 func _on_open_pressed() -> void:
@@ -1016,10 +1040,12 @@ func _on_open_pressed() -> void:
 			results.append(rolled)
 		_show_bulk_results(results)
 	_refresh_ui()
+	_save_progress()
 
 
 func _on_quick_buy_toggled(enabled: bool) -> void:
 	quick_buy = enabled
+	_save_progress()
 
 
 func _show_quick_rewards(results: Array) -> void:
@@ -1151,6 +1177,7 @@ func _on_result_add() -> void:
 	detail_dirty = true
 	result_overlay.visible = false
 	_refresh_ui()
+	_save_progress()
 
 
 func _on_result_bench() -> void:
@@ -1160,6 +1187,7 @@ func _on_result_bench() -> void:
 	pending = {}
 	result_overlay.visible = false
 	_refresh_ui()
+	_save_progress()
 
 
 # ===========================================================================
@@ -1202,6 +1230,7 @@ func _start_run() -> void:
 	_reset_flock()
 	_flash_status("Run started — level 1.")
 	_refresh_ui()
+	_save_progress()
 
 
 func _check_gameover() -> void:
@@ -1257,6 +1286,7 @@ func _end_run() -> void:
 	status_timer = 0.0
 	gameover_overlay.visible = true
 	_refresh_ui()
+	_save_progress()
 
 
 func _on_continue() -> void:
@@ -1267,6 +1297,7 @@ func _on_continue() -> void:
 	free_capsule_ready = inventory.is_empty()
 	_flash_status("Prep — rebuild from your inventory and capsules, then Start Run.")
 	_refresh_ui()
+	_save_progress()
 
 
 func _waves_per_level() -> int:
@@ -1309,6 +1340,7 @@ func _on_keep_going() -> void:
 	level_overlay.visible = false
 	_flash_status("Level %d — keep going." % _run_level_number())
 	_refresh_ui()
+	_save_progress()
 
 
 func _on_extract_party() -> void:
@@ -1339,6 +1371,7 @@ func _on_extract_party() -> void:
 	_flash_status("Extracted %d character%s — run reset." % [extracted, "" if extracted == 1 else "s"])
 	_reset_flock()
 	_refresh_ui()
+	_save_progress()
 
 
 func _clear_run_progress() -> void:
@@ -1355,6 +1388,11 @@ func _clear_run_progress() -> void:
 	_reset_run_buffs()
 	buffs["rage_until"] = 0.0
 	buffs["volley_until"] = 0.0
+
+
+func _on_settings_menu_pressed(id: int) -> void:
+	if id == 0:
+		_on_new_game()
 
 
 func _on_new_game() -> void:
@@ -1407,6 +1445,9 @@ func _on_reset_confirmed() -> void:
 	merge_all_done = 0
 	_reset_flock()
 	_refresh_ui()
+	save_timer = 0.0
+	CASaveData.erase_save()
+	_save_progress()
 
 
 # ===========================================================================
@@ -1779,6 +1820,7 @@ func _on_merge_confirm() -> void:
 	else:
 		merge_overlay.visible = false
 		_refresh_ui()
+	_save_progress()
 
 
 func _on_merge_cancel() -> void:
@@ -1960,6 +2002,7 @@ func _buy_tree_node(id: String) -> void:
 	_refresh_ui()
 	_refresh_tree()
 	_flash_status("%s → Lv %d." % [String(node["label"]), level + 1])
+	_save_progress()
 
 
 # ===========================================================================
@@ -1995,6 +2038,7 @@ func click_field(id: int) -> void:
 		inv_dirty = true
 		detail_dirty = true
 		_refresh_ui()
+		_save_progress()
 	else:
 		select_field(id)
 
@@ -2019,6 +2063,7 @@ func _on_bench_selected() -> void:
 	inv_dirty = true
 	detail_dirty = true
 	_refresh_ui()
+	_save_progress()
 
 
 func _on_field_selected() -> void:
@@ -2038,6 +2083,7 @@ func _on_field_selected() -> void:
 	inv_dirty = true
 	detail_dirty = true
 	_refresh_ui()
+	_save_progress()
 
 
 func _on_inv_row_input(event: InputEvent, key: String) -> void:
@@ -2062,6 +2108,7 @@ func _on_inv_field(key: String) -> void:
 	inv_dirty = true
 	detail_dirty = true
 	_refresh_ui()
+	_save_progress()
 
 
 func _on_inv_merge(key: String) -> void:
@@ -2759,6 +2806,7 @@ func _grant_xp(f: CAFighter, amount: int) -> void:
 		add_effect("ring", f.position, 34.0, CAUi.GREEN, 0.45)
 		_add_damage_text(f.position + Vector2(0.0, -30.0), "LEVEL %d" % f.level, CAUi.GREEN, true)
 		detail_dirty = true
+		_save_progress()
 
 
 func _spawn_coin(position: Vector2, value: float) -> void:
@@ -2997,6 +3045,264 @@ func _coin_fly_position(entry: Dictionary, t: float) -> Vector2:
 	var b := to - pivot
 	var w := t * t * (3.0 - 2.0 * t)
 	return pivot + a.slerp(b, w)
+
+
+# ===========================================================================
+#  Progress saving
+# ===========================================================================
+func _coin_fly_value() -> float:
+	var total := 0.0
+	for entry in coin_fly:
+		total += float(entry["value"])
+	return total
+
+
+func _unit_to_save(unit: CAFighter, with_runtime: bool) -> Dictionary:
+	var data := {
+		"role": unit.role,
+		"race": unit.race,
+		"level": unit.level,
+		"xp": unit.xp,
+		"tier": unit.tier,
+	}
+	if with_runtime:
+		data["hp"] = unit.hp
+		data["pos"] = [unit.position.x, unit.position.y]
+		data["attack_timer"] = unit.attack_timer
+		data["skill1_timer"] = unit.skill1_timer
+		data["skill3_timer"] = unit.skill3_timer
+	return data
+
+
+func _save_progress() -> void:
+	if not is_node_ready():
+		return
+	var phase := "prep"
+	if state == State.RUNNING:
+		phase = "running"
+	elif state == State.GAMEOVER:
+		phase = "gameover"
+	var meta := {
+		"coins": coins + _coin_fly_value(),
+		"best_wave": best_wave,
+		"capsules_bought": capsules_bought,
+		"capsule_stock": capsule_stock,
+		"free_capsule_ready": free_capsule_ready,
+		"quick_buy": quick_buy,
+		"tree_levels": tree_levels.duplicate(true),
+		"pending": pending.duplicate(true),
+	}
+	var run_state := {
+		"phase": phase,
+		"time": time,
+		"kills": kills,
+		"spawn_timer": spawn_timer,
+		"level_prompt_open": level_prompt_open,
+		"rage_until": float(buffs["rage_until"]),
+		"volley_until": float(buffs["volley_until"]),
+		"run_buffs": run_buffs.duplicate(true),
+	}
+	var party: Array = []
+	for f in field:
+		party.append(_unit_to_save(f, true))
+	var inv: Array = []
+	for unit in inventory:
+		inv.append(_unit_to_save(unit, false))
+	CASaveData.write_save({
+		"meta": meta,
+		"state": run_state,
+		"party": party,
+		"inventory": inv,
+	})
+
+
+## Turns one saved character record into a validated record. Content ids are
+## kept as strings; unknown roles/races fall back to the first configured one
+## instead of discarding the character. Progression values are clamped to the
+## current caps, so balance changes and new content never invalidate a save.
+func _sanitize_unit_data(raw) -> Dictionary:
+	if typeof(raw) != TYPE_DICTIONARY:
+		return {}
+	var role := String(raw.get("role", ""))
+	var race := String(raw.get("race", ""))
+	if not CAConfig.ROLES.has(role):
+		var fallback_role := String(CAConfig.ROLES.keys()[0])
+		push_warning("Capsule Arena save: unknown role '%s' -> '%s'." % [role, fallback_role])
+		role = fallback_role
+	if not CAConfig.RACES.has(race):
+		var fallback_race := String(CAConfig.RACES.keys()[0])
+		push_warning("Capsule Arena save: unknown race '%s' -> '%s'." % [race, fallback_race])
+		race = fallback_race
+	var level := clampi(int(raw.get("level", 1)), 1, int(CAConfig.LEVEL["max"]))
+	var tier := clampi(int(raw.get("tier", 0)), 0, int(CAConfig.TIER["max"]))
+	var xp := maxi(0, int(raw.get("xp", 0)))
+	var need := _xp_required_for_level(level)
+	if need <= 0:
+		xp = 0
+	else:
+		xp = mini(xp, need - 1)
+	return {"role": role, "race": race, "level": level, "tier": tier, "xp": xp}
+
+
+func _saved_unit_position(raw) -> Vector2:
+	var world_w := float(CAConfig.WORLD["width"])
+	var world_h := float(CAConfig.WORLD["height"])
+	var pos_data = null
+	if typeof(raw) == TYPE_DICTIONARY:
+		pos_data = raw.get("pos", null)
+	if typeof(pos_data) == TYPE_ARRAY and pos_data.size() >= 2:
+		return Vector2(
+			clampf(float(pos_data[0]), 24.0, world_w - 24.0),
+			clampf(float(pos_data[1]), 24.0, world_h - 24.0)
+		)
+	return Vector2(world_w * 0.5, world_h * 0.5)
+
+
+func _load_progress() -> bool:
+	var data := CASaveData.read_save()
+	if data.is_empty():
+		return false
+	var meta: Dictionary = {}
+	var raw_meta = data.get("meta", null)
+	if typeof(raw_meta) == TYPE_DICTIONARY:
+		meta = raw_meta
+	var state_data: Dictionary = {}
+	var raw_state = data.get("state", null)
+	if typeof(raw_state) == TYPE_DICTIONARY:
+		state_data = raw_state
+	var saved_party: Array = []
+	var raw_party = data.get("party", null)
+	if typeof(raw_party) == TYPE_ARRAY:
+		saved_party = raw_party
+	var saved_inventory: Array = []
+	var raw_inventory = data.get("inventory", null)
+	if typeof(raw_inventory) == TYPE_ARRAY:
+		saved_inventory = raw_inventory
+
+	# Clear the in-memory session before applying the save.
+	field.clear()
+	inventory.clear()
+	enemies.clear()
+	projectiles.clear()
+	effects.clear()
+	damage_texts.clear()
+	pickups.clear()
+	coin_fly.clear()
+	_reset_run_buffs()
+	buffs = {"rage_until": 0.0, "volley_until": 0.0}
+	time = 0.0
+	wave = 0
+	kills = 0
+	spawn_timer = 0.0
+	level_prompt_open = false
+	last_level_prompt_wave = 0
+	next_id = 1
+	selected_field_id = -1
+	selected_inv_key = ""
+	gameover_wave = 0
+	state = State.PREP
+	status_override = ""
+	status_timer = 0.0
+	quick_popup.visible = false
+	quick_popup_timer = 0.0
+	gameover_overlay.visible = false
+	result_overlay.visible = false
+	bulk_overlay.visible = false
+	tree_overlay.visible = false
+	merge_overlay.visible = false
+	level_overlay.visible = false
+	merge_pending = {}
+	merge_all_mode = false
+	merge_all_done = 0
+	save_timer = 0.0
+
+	coins = maxf(0.0, float(meta.get("coins", 0.0)))
+	best_wave = maxi(0, int(meta.get("best_wave", 0)))
+	capsules_bought = maxi(0, int(meta.get("capsules_bought", 0)))
+	capsule_stock = maxi(0, int(meta.get("capsule_stock", 0)))
+	quick_buy = bool(meta.get("quick_buy", false))
+	quick_buy_check.set_pressed_no_signal(quick_buy)
+
+	# Skill tree: keep levels for nodes that still exist, clamp to new caps.
+	tree_levels.clear()
+	var raw_tree = meta.get("tree_levels", null)
+	if typeof(raw_tree) == TYPE_DICTIONARY:
+		for id in CAConfig.SKILL_TREE.keys():
+			var max_node := int(CAConfig.SKILL_TREE[id]["max_level"])
+			var node_level := clampi(int(raw_tree.get(String(id), 0)), 0, max_node)
+			if node_level > 0:
+				tree_levels[String(id)] = node_level
+
+	var saved_phase := String(state_data.get("phase", "prep"))
+	for raw in saved_party:
+		if typeof(raw) != TYPE_DICTIONARY:
+			continue
+		var info := _sanitize_unit_data(raw)
+		if info.is_empty():
+			continue
+		var pos := _saved_unit_position(raw)
+		var fighter := _make_fighter(String(info["role"]), String(info["race"]), int(info["level"]), pos, int(info["tier"]), int(info["xp"]))
+		if saved_phase == "running":
+			fighter.hp = clampf(float(raw.get("hp", fighter.max_hp)), 1.0, fighter.max_hp)
+			fighter.attack_timer = maxf(0.0, float(raw.get("attack_timer", fighter.attack_timer)))
+			fighter.skill1_timer = maxf(0.0, float(raw.get("skill1_timer", fighter.skill1_timer)))
+			fighter.skill3_timer = maxf(0.0, float(raw.get("skill3_timer", fighter.skill3_timer)))
+		else:
+			fighter.hp = fighter.max_hp
+		field.append(fighter)
+
+	for raw in saved_inventory:
+		if typeof(raw) != TYPE_DICTIONARY:
+			continue
+		var info := _sanitize_unit_data(raw)
+		if info.is_empty():
+			continue
+		inventory.append(CAFighter.new(String(info["role"]), String(info["race"]), int(info["level"]), Vector2.ZERO, int(info["tier"]), int(info["xp"])))
+
+	# A rolled-but-unclaimed capsule goes to the inventory on load.
+	var raw_pending = meta.get("pending", null)
+	if typeof(raw_pending) == TYPE_DICTIONARY and not raw_pending.is_empty():
+		var pinfo := _sanitize_unit_data(raw_pending)
+		if not pinfo.is_empty():
+			inventory.append(CAFighter.new(String(pinfo["role"]), String(pinfo["race"]), int(pinfo["level"]), Vector2.ZERO, int(pinfo["tier"]), int(pinfo["xp"])))
+	pending = {}
+
+	# A reduced party cap moves extra party members back to the inventory.
+	while field.size() > _party_limit():
+		var extra: CAFighter = field.pop_back()
+		inventory.append(CAFighter.new(extra.role, extra.race, extra.level, Vector2.ZERO, extra.tier, extra.xp))
+	_apply_tree_to_party()
+
+	if saved_phase == "running" and not field.is_empty():
+		state = State.RUNNING
+		time = maxf(0.0, float(state_data.get("time", 0.0)))
+		wave = int(floor(time / maxf(0.1, float(CAConfig.ENEMIES["wave_time"]))))
+		kills = maxi(0, int(state_data.get("kills", 0)))
+		spawn_timer = maxf(0.0, float(state_data.get("spawn_timer", 0.0)))
+		if wave > best_wave:
+			best_wave = wave
+		_refresh_money_mult()
+		var raw_run_buffs = state_data.get("run_buffs", null)
+		if typeof(raw_run_buffs) == TYPE_DICTIONARY:
+			for key in run_buffs.keys():
+				run_buffs[key] = maxf(0.0, float(raw_run_buffs.get(key, 0.0)))
+		run_buffs["armor"] = clampf(float(run_buffs["armor"]), 0.0, 0.75)
+		run_buffs["crit"] = clampf(float(run_buffs["crit"]), 0.0, 0.5)
+		buffs["rage_until"] = maxf(0.0, float(state_data.get("rage_until", 0.0)))
+		buffs["volley_until"] = maxf(0.0, float(state_data.get("volley_until", 0.0)))
+		var per_level := _waves_per_level()
+		last_level_prompt_wave = int(wave / per_level) * per_level
+		if bool(state_data.get("level_prompt_open", false)) and wave > 0 and wave % per_level == 0:
+			_open_level_prompt()
+	else:
+		_clear_run_progress()
+		_refresh_money_mult()
+
+	free_capsule_ready = bool(meta.get("free_capsule_ready", inventory.is_empty())) and inventory.is_empty()
+	field_dirty = true
+	inv_dirty = true
+	detail_dirty = true
+	return true
 
 
 # ===========================================================================
