@@ -330,6 +330,9 @@ session and bought with coins; **Settings → Clear current progress** clears th
   **Web build uses the same `user://` path, which Godot persists in the
   browser's IndexedDB** for that site/origin, so progress survives reloads and
   refreshes. Clearing site data clears it.
+- If browser storage is blocked (for example private browsing or a blocked
+  storage permission), the status bar shows **“Browser storage unavailable —
+  progress will not persist.”**
 - Saved state includes coins (including coins still flying to the counter),
   best wave / money multiplier, capsule purchases and stock, a pending capsule
   result, the free-capsule flag, Quick buy, skill-tree levels, every party and
@@ -540,4 +543,12 @@ knockback), enemy scaling/types, money multiplier, caps.
     character missing tier/xp fields loaded with fallbacks/clamps; no progress
     was wiped and 2 overflow heroes moved to the inventory;
   - corrupt JSON fell back to a fresh session.
+- **Web build (rebuilt 2026-12-14):**
+  - served `docs/` locally and loaded it in headless Edge; the Godot loader was
+    gone after ~4.7 s and the full game UI rendered;
+  - clicked **Quick buy** and then the **FREE CAPSULE** button; a Warrior
+    appeared in the inventory and the machine changed to Bought 1 / Next 20;
+  - reloaded the page: Quick buy, the inventory Warrior, Bought 1 and the next
+    price were all restored (IndexedDB-backed `user://` persistence works in
+    the Web build).
 - The Web export loads (`index.wasm`/`index.pck` served, Godot boot screen).
