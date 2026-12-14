@@ -260,7 +260,18 @@ func _build_ui() -> void:
 
 	btn_settings = MenuButton.new()
 	btn_settings.text = "Settings"
+	btn_settings.flat = false
+	btn_settings.add_theme_stylebox_override("normal", CAUi.style_panel(CAUi.PANEL_2, CAUi.LINE_2, 9, 8))
+	btn_settings.add_theme_stylebox_override("hover", CAUi.style_panel(Color(0.125, 0.165, 0.267), CAUi.LINE_2, 9, 8))
+	btn_settings.add_theme_stylebox_override("pressed", CAUi.style_panel(Color(0.165, 0.208, 0.337), CAUi.LINE_2, 9, 8))
+	btn_settings.add_theme_color_override("font_color", CAUi.TEXT)
+	btn_settings.add_theme_color_override("font_hover_color", CAUi.TEXT)
+	btn_settings.add_theme_color_override("font_pressed_color", CAUi.TEXT)
 	var settings_popup := btn_settings.get_popup()
+	settings_popup.add_theme_stylebox_override("panel", CAUi.style_panel(CAUi.PANEL_2, CAUi.LINE_2, 9, 6))
+	settings_popup.add_theme_stylebox_override("hover", CAUi.style_panel(Color(0.125, 0.165, 0.267), CAUi.ACCENT, 6, 6))
+	settings_popup.add_theme_color_override("font_color", CAUi.TEXT)
+	settings_popup.add_theme_color_override("font_hover_color", CAUi.TEXT)
 	settings_popup.add_item("Clear current progress", 0)
 	settings_popup.id_pressed.connect(_on_settings_menu_pressed)
 	top_h.add_child(btn_settings)
