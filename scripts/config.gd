@@ -29,6 +29,12 @@ const GLOBAL := {
 	"move_mult": 2.0,
 }
 
+## A run is split into levels made of waves. At the end of each level the
+## player chooses to extract the party to the inventory or keep going.
+const RUN := {
+	"waves_per_level": 3,
+}
+
 ## Classic Reynolds boids: every fighter steers by separation, alignment and
 ## cohesion, plus a shared wander goal and a weak role-rank preference
 ## (melee front, mages middle, rangers back).

@@ -44,6 +44,8 @@ var quick_buy := false
 var tree_levels := {}
 var time := 0.0
 var wave := 0
+var level_prompt_open := false
+var last_level_prompt_wave := 0
 var kills := 0
 var spawn_timer := 0.0
 var next_id := 1
@@ -99,6 +101,7 @@ var _free_pressed: StyleBoxFlat
 var btn_start_run: Button
 
 var lbl_coins: Label
+var lbl_level: Label
 var lbl_wave: Label
 var lbl_kills: Label
 var lbl_team: Label
@@ -116,6 +119,9 @@ var btn_tree: Button
 var tree_overlay: Control
 var tree_coins: Label
 var tree_list: VBoxContainer
+var level_overlay: Control
+var level_title: Label
+var level_body: Label
 
 var gameover_overlay: Control
 var gameover_body: Label
@@ -214,6 +220,7 @@ func _build_ui() -> void:
 	var stats := HBoxContainer.new()
 	stats.add_theme_constant_override("separation", 18)
 	lbl_coins = _make_stat(stats, "COINS")
+	lbl_level = _make_stat(stats, "LEVEL")
 	lbl_wave = _make_stat(stats, "WAVE")
 	lbl_kills = _make_stat(stats, "KILLS")
 	lbl_team = _make_stat(stats, "PARTY")
@@ -656,6 +663,49 @@ func _build_overlays() -> void:
 	var tree_close := _button("CLOSE", _on_close_tree)
 	tree_box.add_child(tree_close)
 
+	# run level checkpoint
+	level_overlay = Control.new()
+	level_overlay.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	level_overlay.mouse_filter = Control.MOUSE_FILTER_STOP
+	level_overlay.visible = false
+	add_child(level_overlay)
+
+	var level_dim := ColorRect.new()
+	level_dim.color = Color(0.0, 0.0, 0.0, 0.78)
+	level_dim.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	level_dim.mouse_filter = Control.MOUSE_FILTER_STOP
+	level_overlay.add_child(level_dim)
+
+	var level_center := CenterContainer.new()
+	level_center.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	level_overlay.add_child(level_center)
+
+	var level_panel := PanelContainer.new()
+	level_panel.custom_minimum_size = Vector2(620, 0)
+	level_center.add_child(level_panel)
+	var level_box := VBoxContainer.new()
+	level_box.add_theme_constant_override("separation", 10)
+	level_panel.add_child(level_box)
+
+	level_title = _label("LEVEL COMPLETE", 28, CAUi.ACCENT)
+	level_title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	level_box.add_child(level_title)
+
+	level_body = _label("", 13, CAUi.MUTED)
+	level_body.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	level_body.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	level_box.add_child(level_body)
+
+	var level_actions := HBoxContainer.new()
+	level_actions.add_theme_constant_override("separation", 8)
+	level_box.add_child(level_actions)
+	var extract_btn := _button("EXTRACT PARTY", _on_extract_party)
+	extract_btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	level_actions.add_child(extract_btn)
+	var keep_btn := _button("KEEP GOING", _on_keep_going)
+	keep_btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	level_actions.add_child(keep_btn)
+
 	# merge confirmation
 	merge_overlay = Control.new()
 	merge_overlay.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
@@ -777,7 +827,7 @@ func _tick(delta: float) -> void:
 	if quick_popup_timer <= 0.0 and quick_popup.visible:
 		quick_popup.visible = false
 
-	if state == State.RUNNING:
+	if state == State.RUNNING and not level_prompt_open:
 		_tick_run(delta)
 
 	_update_camera(delta)
@@ -797,6 +847,12 @@ func _tick_run(delta: float) -> void:
 		if wave > best_wave:
 			best_wave = wave
 			_refresh_money_mult()
+
+	var per_level := _waves_per_level()
+	if wave > 0 and wave % per_level == 0 and wave != last_level_prompt_wave:
+		last_level_prompt_wave = wave
+		_open_level_prompt()
+		return
 
 	_update_spawns(delta)
 	_update_fighters(delta)
@@ -1108,6 +1164,9 @@ func _start_run() -> void:
 	state = State.RUNNING
 	time = 0.0
 	wave = 0
+	level_prompt_open = false
+	last_level_prompt_wave = 0
+	level_overlay.visible = false
 	kills = 0
 	spawn_timer = float(CAConfig.ENEMIES["first_spawn_delay"])
 	enemies.clear()
@@ -1126,7 +1185,7 @@ func _start_run() -> void:
 		f.skill1_timer = randf_range(0.0, 1.5)
 		f.skill3_timer = randf_range(0.0, 2.5)
 	_reset_flock()
-	_flash_status("Run started — wave 0.")
+	_flash_status("Run started — level 1.")
 	_refresh_ui()
 
 
@@ -1159,6 +1218,8 @@ func _end_run() -> void:
 	bulk_overlay.visible = false
 	tree_overlay.visible = false
 	merge_overlay.visible = false
+	level_prompt_open = false
+	level_overlay.visible = false
 	merge_pending = {}
 	merge_all_mode = false
 	merge_all_done = 0
@@ -1184,10 +1245,99 @@ func _end_run() -> void:
 
 func _on_continue() -> void:
 	gameover_overlay.visible = false
+	level_prompt_open = false
+	level_overlay.visible = false
 	state = State.PREP
 	free_capsule_ready = inventory.is_empty()
 	_flash_status("Prep — rebuild from your inventory and capsules, then Start Run.")
 	_refresh_ui()
+
+
+func _waves_per_level() -> int:
+	return maxi(1, int(CAConfig.RUN["waves_per_level"]))
+
+
+func _run_level_number() -> int:
+	var per_level := _waves_per_level()
+	if level_prompt_open:
+		return maxi(1, int(wave / per_level))
+	return int(wave / per_level) + 1
+
+
+func _wave_in_level() -> int:
+	var per_level := _waves_per_level()
+	if level_prompt_open:
+		return per_level
+	return (wave % per_level) + 1
+
+
+func _open_level_prompt() -> void:
+	level_prompt_open = true
+	var per_level := _waves_per_level()
+	var completed := int(wave / per_level)
+	level_title.text = "LEVEL %d COMPLETE" % completed
+	level_body.text = "Extract your %d fielded character%s to the inventory with their XP, levels and stars intact. This ends the run and resets its level and wave progression.\n\nOr keep going into level %d: enemy spawns keep climbing and every new best wave raises the money multiplier (now x%.2f). Coins, best wave, skill-tree levels and the inventory are kept either way." % [
+		field.size(),
+		"" if field.size() == 1 else "s",
+		completed + 1,
+		money_mult,
+	]
+	level_overlay.visible = true
+	_refresh_ui()
+
+
+func _on_keep_going() -> void:
+	if not level_prompt_open:
+		return
+	level_prompt_open = false
+	level_overlay.visible = false
+	_flash_status("Level %d — keep going." % _run_level_number())
+	_refresh_ui()
+
+
+func _on_extract_party() -> void:
+	if state != State.RUNNING or not level_prompt_open:
+		return
+	var extracted := field.size()
+	for f in field:
+		_inventory_add(f.role, f.race, f.level, f.tier, f.xp)
+	field.clear()
+	if not pending.is_empty():
+		_inventory_add(String(pending["role"]), String(pending["race"]), int(pending["level"]), int(pending.get("tier", 0)), int(pending.get("xp", 0)))
+		pending = {}
+	level_prompt_open = false
+	level_overlay.visible = false
+	result_overlay.visible = false
+	bulk_overlay.visible = false
+	tree_overlay.visible = false
+	merge_overlay.visible = false
+	merge_pending = {}
+	_clear_run_progress()
+	state = State.PREP
+	selected_field_id = -1
+	selected_inv_key = ""
+	field_dirty = true
+	inv_dirty = true
+	detail_dirty = true
+	_flash_status("Extracted %d character%s — run reset." % [extracted, "" if extracted == 1 else "s"])
+	_reset_flock()
+	_refresh_ui()
+
+
+func _clear_run_progress() -> void:
+	time = 0.0
+	wave = 0
+	kills = 0
+	spawn_timer = 0.0
+	last_level_prompt_wave = 0
+	enemies.clear()
+	projectiles.clear()
+	effects.clear()
+	damage_texts.clear()
+	pickups.clear()
+	_reset_run_buffs()
+	buffs["rage_until"] = 0.0
+	buffs["volley_until"] = 0.0
 
 
 func _on_new_game() -> void:
@@ -1217,6 +1367,8 @@ func _on_reset_confirmed() -> void:
 	time = 0.0
 	wave = 0
 	kills = 0
+	level_prompt_open = false
+	last_level_prompt_wave = 0
 	spawn_timer = 0.0
 	next_id = 1
 	best_wave = 0
@@ -1231,6 +1383,7 @@ func _on_reset_confirmed() -> void:
 	bulk_overlay.visible = false
 	tree_overlay.visible = false
 	merge_overlay.visible = false
+	level_overlay.visible = false
 	merge_pending = {}
 	merge_all_mode = false
 	merge_all_done = 0
@@ -2814,7 +2967,8 @@ func _update_ui(delta: float) -> void:
 
 func _update_labels() -> void:
 	lbl_coins.text = _format_coin_amount(coins)
-	lbl_wave.text = str(wave)
+	lbl_level.text = str(_run_level_number())
+	lbl_wave.text = "%d / %d" % [_wave_in_level(), _waves_per_level()]
 	lbl_kills.text = str(kills)
 	lbl_team.text = "%d / %d" % [field.size(), _party_limit()]
 	lbl_money.text = "x%.2f" % money_mult
@@ -2835,6 +2989,8 @@ func _update_labels() -> void:
 			lbl_status.text = "Buy capsules, open them, and add to party."
 		else:
 			lbl_status.text = "Prep: merge stars, fill the party, then Start Run."
+	elif state == State.RUNNING and level_prompt_open:
+		lbl_status.text = "Level complete — extract the party or keep going."
 	elif state == State.RUNNING:
 		lbl_status.text = "Run in progress — buy capsules; party changes are prep-only."
 	else:

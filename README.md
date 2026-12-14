@@ -65,11 +65,16 @@ in CI instead, replace the artifact step with a Godot setup + export step.
    (single or **10×**), but mid-run pulls go to the **inventory** — adding to
    the party is prep-only. Enemies drop coins and rare run boosts; the flock
    bends to collect them.
+   After every **level** (3 waves by default) the run pauses at a checkpoint:
+   **Extract party** returns all fielded characters to the inventory and
+   ends/resets the run, or **Keep going** resumes for faster spawns and a
+   higher best-wave money multiplier.
 3. **RUN OVER** — death is permanent: a fallen character is gone, and there is
    no revive. When the party is empty the run ends, spawning stops, and the
-   **unfielded inventory** remains.
-4. **Next run** starts at **wave 0** again. Coins, unfielded roster, skill-tree
-   levels and the **best-wave money multiplier** persist.
+   **unfielded inventory** remains. A wipe is the only way to lose fielded
+   characters; extraction is the safe exit.
+4. **Next run** starts at **level 1 / wave 0** again. Coins, unfielded roster,
+   skill-tree levels and the **best-wave money multiplier** persist.
 
 > There is no auto-buy and no auto-merge. The only automation is **Quick buy**.
 
@@ -249,6 +254,24 @@ progress bar, so availability is visible without opening the detail panel.
   totals appear in the **top-left RUN BOOSTS** panel in the arena. Boosts apply
   for the current run only and are cleared when it ends.
 
+## Run levels & extraction
+
+- A run is split into **levels** made of **3 waves** each (18 s per wave;
+  `CAConfig.RUN.waves_per_level`). The top bar shows the current **LEVEL** and
+  **WAVE n / 3**; **BEST** stays the best absolute wave index used by the
+  money multiplier.
+- At the end of each level the run **pauses** and offers a choice:
+  - **EXTRACT PARTY** — every fielded character goes back to the **inventory**
+    with its level, XP and star tier. The run ends, enemies/projectiles/pickups
+    clear, run boosts and buffs reset, and run progression returns to level 1 /
+    wave 0. Coins, best wave, money multiplier, skill tree and unfielded
+    inventory are kept.
+  - **KEEP GOING** — the next level begins. Enemy spawn interval and spawn
+    count keep scaling with the wave, and every new best wave keeps raising
+    the money multiplier.
+- A total wipe still ends the run permanently (no extraction); extraction is
+  only offered at the level checkpoint while the party is alive.
+
 ## Death & game over
 
 - **Death is permanent.** A character whose HP reaches zero is removed from the
@@ -257,8 +280,8 @@ progress bar, so availability is visible without opening the detail panel.
   spawning stops, enemies/projectiles/pickups are cleared, and the run-over
   overlay appears. The **unfielded inventory is untouched**.
 - **Continue to prep** returns to the base; buy/open capsules, fill a new party
-  from the survivors and any new pulls, then **START RUN** starts again at wave 0
-  while keeping the money multiplier and skill-tree levels.
+  from the survivors and any new pulls, then **START RUN** starts again at
+  level 1 / wave 0 while keeping the money multiplier and skill-tree levels.
 - The **party limit is 1 + the Party size skill-tree level (max 5)**. Capsules
   and the 10× bulk open are usable during a run (new characters go to the
   inventory); adding to the party, bench and manual merge are prep-only.
@@ -319,6 +342,10 @@ knockback), enemy scaling/types, money multiplier, caps.
   `step_required`) and `CAConfig.TIER.max` (3 stars). The merge preview and
   confirmation flow lives in `main.gd`'s roster/merging section
   (`_request_merge_for_unit`, `_find_any_merge_pair`, `_merge_result`).
+- **Run levels:** edit `CAConfig.RUN.waves_per_level` (3 waves per level). The
+  checkpoint, **EXTRACT PARTY** / **KEEP GOING** prompt and run-progress reset
+  live in `_open_level_prompt()`, `_on_extract_party()`, `_on_keep_going()` and
+  `_clear_run_progress()`.
 - **Skill tree:** edit `CAConfig.SKILL_TREE` (labels, descriptions, max levels,
   per-level costs). `main.gd` has `_party_limit()` / `_tree_*_mult()` for the
   effects and `_refresh_tree()` / `_buy_tree_node()` for the UI.
@@ -349,7 +376,7 @@ knockback), enemy scaling/types, money multiplier, caps.
 | --- | --- |
 | [project.godot](project.godot) | Godot project (1280×900, GL Compatibility) |
 | [scenes/main.tscn](scenes/main.tscn) | Main Control scene |
-| [scripts/main.gd](scripts/main.gd) | States, economy, party, XP/levels, star merges and confirmations, skill tree, bulk capsules, boids, camera, pickups, combat, UI |
+| [scripts/main.gd](scripts/main.gd) | States, economy, party, XP/levels, star merges and confirmations, run levels/extraction, skill tree, bulk capsules, boids, camera, pickups, combat, UI |
 | [scripts/config.gd](scripts/config.gd) | **All balance numbers**, capsule drops, skill tree, pickups, world + flock |
 | [scripts/fighter.gd](scripts/fighter.gd) | Party character stats, XP, star tier + velocity |
 | [scripts/enemy.gd](scripts/enemy.gd) | Enemy data (incl. knockback) |
@@ -438,4 +465,13 @@ knockback), enemy scaling/types, money multiplier, caps.
     step and chained them into one 2-star unit in three merges;
   - a 90 s simulated run with three Lv3 heroes (53 kills) advanced all three
     to Lv4 with 29 XP each.
+- **Run levels & extraction (current build):**
+  - the HUD starts at LEVEL 1, WAVE 1 / 3; crossing wave 3 paused the run with
+    a LEVEL 1 COMPLETE prompt and time did not advance while it was open;
+  - KEEP GOING resumed at LEVEL 2, WAVE 1 / 3;
+  - at the LEVEL 2 COMPLETE prompt (wave 6, multiplier x1.36), EXTRACT PARTY
+    returned all 5 fielded characters — Lv7 with their star tiers and 8 XP each
+    — to the inventory, cleared enemies/projectiles/pickups/run buffs, reset
+    time/wave/kills to 0, and kept coins 123.45, best wave 6, multiplier x1.36
+    and the skill-tree level; the next Start Run began at LEVEL 1, WAVE 1 / 3.
 - The Web export loads (`index.wasm`/`index.pck` served, Godot boot screen).
