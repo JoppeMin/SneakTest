@@ -14,6 +14,7 @@ const ACCENT := Color(0.486, 0.549, 1.0)
 const GOLD := Color(1.0, 0.831, 0.369)
 const GREEN := Color(0.361, 0.949, 0.659)
 const RED := Color(1.0, 0.42, 0.42)
+const STAR_EMPTY := Color(0.24, 0.29, 0.42)
 
 
 static func make_theme() -> Theme:
@@ -138,3 +139,24 @@ static func draw_avatar(canvas: CanvasItem, center: Vector2, radius: float, role
 static func draw_hp_bar(canvas: CanvasItem, rect: Rect2, pct: float, fill: Color) -> void:
 	canvas.draw_rect(rect, Color(0.0, 0.0, 0.0, 0.55))
 	canvas.draw_rect(Rect2(rect.position, Vector2(rect.size.x * clampf(pct, 0.0, 1.0), rect.size.y)), fill)
+
+
+static func star_polygon(center: Vector2, radius: float) -> PackedVector2Array:
+	var points := PackedVector2Array()
+	for i in range(10):
+		var point_radius := radius if i % 2 == 0 else radius * 0.45
+		var angle := -PI * 0.5 + float(i) * PI / 5.0
+		points.append(center + Vector2(cos(angle), sin(angle)) * point_radius)
+	return points
+
+
+## Draws the character's merge tier as a row of stars. Three star slots are
+## always shown; the first `filled` stars are gold.
+static func draw_stars(canvas: CanvasItem, center: Vector2, filled: int, radius: float = 4.0, spacing: float = 0.0) -> void:
+	var total := int(CAConfig.TIER["max"])
+	var gap := spacing if spacing > 0.0 else radius * 2.4
+	var start_x := center.x - gap * float(total - 1) * 0.5
+	for i in range(total):
+		var star_center := Vector2(start_x + float(i) * gap, center.y)
+		var color := GOLD if i < filled else STAR_EMPTY
+		canvas.draw_colored_polygon(star_polygon(star_center, radius), color)

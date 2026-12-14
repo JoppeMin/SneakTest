@@ -58,8 +58,9 @@ in CI instead, replace the artifact step with a Godot setup + export step.
    capsule is free** whenever your inventory is empty at the start of a run (a
    fresh game, or after a total wipe with no unfielded survivors); the buy button
    turns **gold**. Buy/open the capsule, add characters to the **party**, merge
-   duplicates, then **START RUN**. The **skill tree** is the coin sink for extra
-   party slots and permanent upgrades.
+   duplicates into higher **star tiers**, then **START RUN**. Characters gain
+   levels through XP while fielded. The **skill tree** is the coin sink for
+   extra party slots and permanent upgrades.
 2. **RUNNING** — the flock roams and fights on its own. Capsules stay on sale
    (single or **10×**), but mid-run pulls go to the **inventory** — adding to
    the party is prep-only. Enemies drop coins and rare run boosts; the flock
@@ -92,7 +93,7 @@ instead of being rounded away per coin. Below **50 coins** the balance shows one
 decimal (`1.1`); at **50+** the display drops the decimal (`50`), but the
 fraction still counts internally and is used for every purchase.
 
-## Characters & capsule levels
+## Characters, XP & capsule levels
 
 Capsules roll a random **role + race** with equal odds. The character level is
 rolled separately:
@@ -101,8 +102,13 @@ rolled separately:
 | --- | --- | --- | --- | --- | --- |
 | Chance | 70% | 25% | 4% | 0.95% | 0.05% |
 
-Merging can raise a character up to **level 10**. Levels raise HP, damage,
-attack speed, crit and move speed; level 3 unlocks the second skill.
+After that, characters **gain XP by fighting**. Every living member of the
+party gets **1 XP for every enemy the party kills**; the next level costs
+`12 + 6 × (level − 1)` XP (12, 18, 24, ...). Levels raise HP, damage, attack
+speed, crit and move speed; level 3 unlocks the second skill. Levels cap at
+**10**. XP progress is kept on the character — in the party or in the inventory
+— and is shown as an XP bar on party cards plus a numeric `XP a / b` in cards
+and the detail panel. Level-ups heal the extra max HP gained.
 
 **Level colour ramp (0 → 10):** grey → green at 5 → golden yellow at 10. It is
 used on avatar level badges, the party-card top tick, inventory level text, the
@@ -191,24 +197,35 @@ progress bar, so availability is visible without opening the detail panel.
 
 - **The party limit starts at 1**; the **Party size** skill-tree node adds +1
   per level (max 5). Extras wait in a **stacked inventory** (counts per
-  role/race/level), so large numbers of capsules stay cheap to manage.
-- Merge requires the **same role, race and level**. Max level **10**.
-- A party member involved in a merge **stays in the party**.
-- **Merge all** (top bar) merges every matching pair, including chains (two new
-  Lv2s become a Lv3), until nothing is left; it is PREP-only.
+  role/race/star tier/level/XP), so large numbers of capsules stay cheap to
+  manage.
+- Every character has **three star slots**. Merging requires the **same role,
+  race and star tier** (0 → 1 → 2 → 3 stars; level and XP may differ). The
+  result gains one star and its level is the **rounded average of both
+  characters' levels**; XP progress is averaged too.
+- Merging **consumes both characters**. It opens a confirmation that shows the
+  two consumed characters and the new character (level, stars, XP, and whether
+  it stays on the field or goes to the inventory) before anything happens.
+- A fielded character merged with an inventory copy **stays on the field**.
+  Merging two fielded copies creates one fielded copy; inventory + inventory
+  stays in the inventory.
+- **Merge all** (top bar) previews every merge in the chain one at a time, each
+  with its own confirmation; it is PREP-only.
 - The flock's speed cap is the **average** of the party's move speeds; a
   **cruise floor (60%)** keeps it from stalling when its steering forces cancel.
 
 ## Party / inventory
 
-- Party cards show role, race, level, live HP and both **ability cooldowns**
-  (label + progress bar). Click one for stats, skills and cooldowns.
+- Party cards show role, race, level, star tier, live HP, an XP bar and both
+  **ability cooldowns** (label + progress bar). Click one for stats, skills and
+  cooldowns.
 - **Click a party card** to move that character to the inventory; **click an
   inventory row** to add it to the party — a single click, PREP only. With the
   party full the inventory click is refused.
 - The detail panel keeps **To inventory / To party** buttons and a manual
-  **Merge**.
-- **Merge all** (top bar) merges everything possible in one press; PREP only.
+  **Merge** (with the same confirmation).
+- **Merge all** (top bar) previews every matching pair as a confirmation step;
+  PREP only.
 - **Buying, opening and the 10× bulk open** work in **PREP and RUNNING**;
   mid-run pulls go to the inventory. **Add to party** (capsule result) and the
   inventory **Party** action are **PREP-only**, as are bench and manual merge.
@@ -298,6 +315,10 @@ knockback), enemy scaling/types, money multiplier, caps.
 - **Capsule drops:** edit `CAConfig.CAPSULE.level_rates` (the 70/25/4/0.95/0.05
   table) and `bulk_count` (10). The **party limit** is `1 + party skill-tree
   level`, capped by `MAX_FIELD` (5); `CAConfig.TEAM.max_field` is that max.
+- **XP & stars:** edit `CAConfig.XP` (`per_kill`, `base_required`,
+  `step_required`) and `CAConfig.TIER.max` (3 stars). The merge preview and
+  confirmation flow lives in `main.gd`'s roster/merging section
+  (`_request_merge_for_unit`, `_find_any_merge_pair`, `_merge_result`).
 - **Skill tree:** edit `CAConfig.SKILL_TREE` (labels, descriptions, max levels,
   per-level costs). `main.gd` has `_party_limit()` / `_tree_*_mult()` for the
   effects and `_refresh_tree()` / `_buy_tree_node()` for the UI.
@@ -328,16 +349,17 @@ knockback), enemy scaling/types, money multiplier, caps.
 | --- | --- |
 | [project.godot](project.godot) | Godot project (1280×900, GL Compatibility) |
 | [scenes/main.tscn](scenes/main.tscn) | Main Control scene |
-| [scripts/main.gd](scripts/main.gd) | States, economy, party, skill tree, merge-all, levels, bulk capsules, boids, camera, pickups, combat, UI |
+| [scripts/main.gd](scripts/main.gd) | States, economy, party, XP/levels, star merges and confirmations, skill tree, bulk capsules, boids, camera, pickups, combat, UI |
 | [scripts/config.gd](scripts/config.gd) | **All balance numbers**, capsule drops, skill tree, pickups, world + flock |
-| [scripts/fighter.gd](scripts/fighter.gd) | Party character stats + velocity |
+| [scripts/fighter.gd](scripts/fighter.gd) | Party character stats, XP, star tier + velocity |
 | [scripts/enemy.gd](scripts/enemy.gd) | Enemy data (incl. knockback) |
 | [scripts/skill.gd](scripts/skill.gd) | Skill base class |
 | [scripts/skills.gd](scripts/skills.gd) | All six skills |
 | [scripts/arena_view.gd](scripts/arena_view.gd) | Camera/world, coins/boosts, run-boost panel, clicks |
 | [scripts/ui.gd](scripts/ui.gd) | Theme, level colours, drawing helpers |
 | [scripts/avatar.gd](scripts/avatar.gd) | Role/race avatar control |
-| [scripts/field_card.gd](scripts/field_card.gd) | Party card: role/race/level, HP, both cooldown bars |
+| [scripts/field_card.gd](scripts/field_card.gd) | Party card: role/race/level, stars, HP/XP bars, both cooldown bars |
+| [scripts/star_row.gd](scripts/star_row.gd) | Reusable three-star tier control |
 | [scripts/capsule_visual.gd](scripts/capsule_visual.gd) | Capsule machine art |
 | [export_presets.cfg](export_presets.cfg) | Single-threaded Web preset |
 | `docs/` | Exported Web build |
@@ -375,7 +397,8 @@ knockback), enemy scaling/types, money multiplier, caps.
     **3 orcs** (+Orcish fury) → damage ×2.0; **3 humans** (+Human stride) → move
     ×1.5; **3 dwarves** (+Dwarven resilience) → **75 → 78 HP** in 1 s (2% of
     150);
-  - **Merge all** reduced 3 inventory units to 2 and produced a Lv2;
+  - **Merge all** merged every matching pair, including chains, until nothing
+    was left; PREP-only;
   - the **coin drop** was the fixed base **1 × money_mult 2 → 2**; the
     multiplier's fraction is banked exactly (a 1.06× drop adds 1.06, shown as
     `1.1` below 50 and as an integer at 50+ while the fraction is kept);
@@ -400,4 +423,19 @@ knockback), enemy scaling/types, money multiplier, caps.
 - A mixed party (Lv1–Lv10 demo) was rendered to check the grey→green→gold
   level ramp, the 5/5 party cap, the party-card cooldowns, the coin/boost
   pickups, the top-left RUN BOOSTS panel and the rare Lv5 capsule result.
+- **XP & star-tier progression (current build):**
+  - `CAFighter.xp_required()` is 12 / 18 / 24 / ... / 60 for levels 1–9 and 0
+    at the level-10 cap;
+  - granting 12 XP took a Lv1 Warrior to Lv2 (max HP 150 → 192); 18 more took
+    it to Lv3 and unlocked its second skill;
+  - `_grant_kill_xp()` gave all living party members 1 XP;
+  - merging two inventory Warrior/Human characters at Lv3 (XP 4) and Lv5
+    (XP 8) — same star tier — showed the confirmation (two consumed cards plus
+    the new character) and produced one Lv4, 1-star unit with XP 6;
+  - merging a fielded Lv2 Mage with an inventory Lv6 Mage produced a fielded
+    Lv4, 1-star unit with XP 5 and full HP, consuming the inventory copy;
+  - Merge all on four same-type 0-star units required one confirmation per
+    step and chained them into one 2-star unit in three merges;
+  - a 90 s simulated run with three Lv3 heroes (53 kills) advanced all three
+    to Lv4 with 29 XP each.
 - The Web export loads (`index.wasm`/`index.pck` served, Godot boot screen).

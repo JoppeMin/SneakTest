@@ -52,6 +52,7 @@ func _draw() -> void:
 		draw_rect(Rect2(Vector2.ZERO, size), Color(0.02, 0.03, 0.05, 0.35))
 
 	CAUi.draw_avatar(self, Vector2(size.x * 0.5, 25.0), 15.0, fighter.role, fighter.race, fighter.level)
+	CAUi.draw_stars(self, Vector2(18.0, 12.0), fighter.tier, 3.2, 7.5)
 	CAUi.draw_text_center(self, Vector2(size.x * 0.5, 50.0), String(CAConfig.ROLES[fighter.role]["name"]), 10, CAUi.TEXT)
 	CAUi.draw_text_center(self, Vector2(size.x * 0.5, 61.0), String(CAConfig.RACES[fighter.race]["name"]), 9, CAUi.MUTED)
 
@@ -94,6 +95,13 @@ func _draw() -> void:
 	if downed:
 		fill = CAUi.RED
 	CAUi.draw_hp_bar(self, Rect2(Vector2(8.0, size.y - 10.0), Vector2(size.x - 16.0, 4.0)), pct, fill)
+	var xp_pct := 0.0
+	var xp_need := fighter.xp_required()
+	if xp_need > 0:
+		xp_pct = clampf(float(fighter.xp) / float(xp_need), 0.0, 1.0)
+	else:
+		xp_pct = 1.0
+	CAUi.draw_hp_bar(self, Rect2(Vector2(8.0, size.y - 17.0), Vector2(size.x - 16.0, 2.0)), xp_pct, CAUi.ACCENT)
 
 	if downed:
 		CAUi.draw_text_center(self, Vector2(size.x * 0.5, 90.0), "%ds" % int(ceil(fighter.down_timer)), 10, Color(1.0, 0.61, 0.61))

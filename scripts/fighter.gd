@@ -7,6 +7,8 @@ var id := 0
 var role := "warrior"
 var race := "human"
 var level := 1
+var tier := 0
+var xp := 0
 var position := Vector2.ZERO
 var velocity := Vector2.ZERO
 
@@ -31,16 +33,25 @@ var skill1 := ""
 var skill3 := ""
 
 
-func _init(p_role: String = "warrior", p_race: String = "human", p_level: int = 1, p_position: Vector2 = Vector2.ZERO) -> void:
+func _init(p_role: String = "warrior", p_race: String = "human", p_level: int = 1, p_position: Vector2 = Vector2.ZERO, p_tier: int = 0, p_xp: int = 0) -> void:
 	role = p_role
 	race = p_race
 	level = p_level
+	tier = p_tier
+	xp = p_xp
 	position = p_position
 	recompute_stats()
 	hp = max_hp
 	attack_timer = randf_range(0.0, 0.35)
 	skill1_timer = randf_range(0.0, 1.5)
 	skill3_timer = randf_range(0.0, 2.5)
+
+
+## XP still needed to reach the next level. Returns 0 at the level cap.
+func xp_required() -> int:
+	if level >= int(CAConfig.LEVEL["max"]):
+		return 0
+	return int(CAConfig.XP["base_required"]) + int(CAConfig.XP["step_required"]) * (level - 1)
 
 
 func recompute_stats() -> void:

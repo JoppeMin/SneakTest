@@ -146,6 +146,22 @@ const LEVEL := {
 	"move_step": 0.04,
 }
 
+## Character levels are earned with XP while fielded. Every living party
+## member gets `per_kill` XP for each enemy the party kills. The next level
+## costs base_required + step_required * (level - 1).
+const XP := {
+	"per_kill": 1,
+	"base_required": 12,
+	"step_required": 6,
+}
+
+## Merge tiers. Every character starts at 0 stars; merging two characters of
+## the same role, race and star tier adds one star, up to the max. The three
+## stars are always shown (filled stars are the current tier).
+const TIER := {
+	"max": 3,
+}
+
 const ROLES := {
 	"warrior": {
 		"name": "Warrior", "glyph": "W", "color": Color(1.0, 0.42, 0.42),

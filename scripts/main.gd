@@ -3,10 +3,10 @@ extends Control
 ## Capsule Arena — Godot rewrite.
 ##
 ## States:
-##   PREP      — buy/open capsules, merge, field a team, then Start Run.
+##   PREP      — buy/open capsules, merge star tiers, field a team, then Start Run.
 ##   RUNNING   — the team fights automatically; enemies spawn; game over on a wipe.
-##   GAMEOVER  — spawning stops, everyone is benched, the run wave resets on the
-##               next Start Run, and the best wave permanently boosts coin income.
+##   GAMEOVER  — spawning stops, the party is gone; the next run starts at wave 0,
+##               and the best wave permanently boosts coin income.
 
 enum State { PREP, RUNNING, GAMEOVER }
 
@@ -21,7 +21,7 @@ var free_capsule_ready := true
 var pending := {}
 
 var field: Array[CAFighter] = []
-var inventory := {}
+var inventory: Array[CAFighter] = []
 var enemies: Array[CAEnemy] = []
 var projectiles: Array = []
 var effects: Array = []
@@ -80,7 +80,9 @@ var detail_content: VBoxContainer
 var detail_hint: Label
 var detail_avatar: CAAvatar
 var detail_name: Label
+var detail_stars: CAStarRow
 var detail_sub: Label
+var detail_xp: Label
 var detail_values := {}
 var detail_skill1: Label
 var detail_skill2: Label
@@ -127,6 +129,14 @@ var bulk_overlay: Control
 var bulk_subtitle: Label
 var bulk_list: VBoxContainer
 var new_game_dialog: ConfirmationDialog
+var merge_overlay: Control
+var merge_title: Label
+var merge_subtitle: Label
+var merge_hint: Label
+var merge_slots: Array = []
+var merge_pending := {}
+var merge_all_mode := false
+var merge_all_done := 0
 
 
 func _ready() -> void:
@@ -361,7 +371,7 @@ func _build_capsule_panel(side: VBoxContainer) -> void:
 	lbl_price = _label("Next 20", 11, CAUi.MUTED)
 	meta.add_child(lbl_price)
 
-	var hint := _label("Lv 1–5 drops: 70 / 25 / 4 / 0.95 / 0.05%. Duplicates merge.", 10, CAUi.MUTED)
+	var hint := _label("Lv 1–5 drops: 70 / 25 / 4 / 0.95 / 0.05%. XP levels up; merge stars.", 10, CAUi.MUTED)
 	hint.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	box.add_child(hint)
 
@@ -398,6 +408,9 @@ func _build_detail_panel(side: VBoxContainer) -> void:
 	header.add_child(header_info)
 	detail_name = _label("", 17, CAUi.TEXT)
 	header_info.add_child(detail_name)
+	detail_stars = CAStarRow.new(0, 4.5)
+	detail_stars.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
+	header_info.add_child(detail_stars)
 	detail_sub = _label("", 11, CAUi.MUTED)
 	detail_sub.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	header_info.add_child(detail_sub)
@@ -418,6 +431,10 @@ func _build_detail_panel(side: VBoxContainer) -> void:
 		value.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		grid.add_child(value)
 		detail_values[String(pair[1])] = value
+
+	detail_xp = _label("", 11, CAUi.ACCENT)
+	detail_xp.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	detail_content.add_child(detail_xp)
 
 	detail_skill1 = _label("", 11, CAUi.MUTED)
 	detail_skill1.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
@@ -639,6 +656,65 @@ func _build_overlays() -> void:
 	var tree_close := _button("CLOSE", _on_close_tree)
 	tree_box.add_child(tree_close)
 
+	# merge confirmation
+	merge_overlay = Control.new()
+	merge_overlay.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	merge_overlay.mouse_filter = Control.MOUSE_FILTER_STOP
+	merge_overlay.visible = false
+	add_child(merge_overlay)
+
+	var merge_dim := ColorRect.new()
+	merge_dim.color = Color(0.0, 0.0, 0.0, 0.78)
+	merge_dim.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	merge_dim.mouse_filter = Control.MOUSE_FILTER_STOP
+	merge_overlay.add_child(merge_dim)
+
+	var merge_center := CenterContainer.new()
+	merge_center.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	merge_overlay.add_child(merge_center)
+
+	var merge_panel := PanelContainer.new()
+	merge_panel.custom_minimum_size = Vector2(780, 0)
+	merge_center.add_child(merge_panel)
+	var merge_box := VBoxContainer.new()
+	merge_box.add_theme_constant_override("separation", 8)
+	merge_panel.add_child(merge_box)
+
+	merge_title = _label("MERGE", 20, CAUi.TEXT)
+	merge_title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	merge_box.add_child(merge_title)
+	merge_subtitle = _label("", 11, CAUi.MUTED)
+	merge_subtitle.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	merge_subtitle.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	merge_box.add_child(merge_subtitle)
+
+	var merge_row := HBoxContainer.new()
+	merge_row.alignment = BoxContainer.ALIGNMENT_CENTER
+	merge_row.add_theme_constant_override("separation", 10)
+	merge_box.add_child(merge_row)
+	merge_slots.clear()
+	merge_slots.append(_build_merge_slot(merge_row, "CONSUMED", false))
+	merge_slots.append(_build_merge_slot(merge_row, "CONSUMED", false))
+	var merge_arrow := _label("→", 28, CAUi.ACCENT)
+	merge_arrow.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	merge_row.add_child(merge_arrow)
+	merge_slots.append(_build_merge_slot(merge_row, "NEW CHARACTER", true))
+
+	merge_hint = _label("", 11, CAUi.MUTED)
+	merge_hint.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	merge_hint.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	merge_box.add_child(merge_hint)
+
+	var merge_actions := HBoxContainer.new()
+	merge_actions.add_theme_constant_override("separation", 8)
+	merge_box.add_child(merge_actions)
+	var merge_cancel := _button("CANCEL", _on_merge_cancel)
+	merge_cancel.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	merge_actions.add_child(merge_cancel)
+	var merge_confirm := _button("MERGE", _on_merge_confirm)
+	merge_confirm.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	merge_actions.add_child(merge_confirm)
+
 	# new game confirm
 	new_game_dialog = ConfirmationDialog.new()
 	new_game_dialog.title = "New Game"
@@ -647,6 +723,46 @@ func _build_overlays() -> void:
 	new_game_dialog.cancel_button_text = "Cancel"
 	new_game_dialog.confirmed.connect(_on_reset_confirmed)
 	add_child(new_game_dialog)
+
+
+func _build_merge_slot(parent: HBoxContainer, kicker: String, highlight: bool) -> Dictionary:
+	var panel := PanelContainer.new()
+	panel.custom_minimum_size = Vector2(200, 0)
+	panel.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	var border := CAUi.ACCENT if highlight else CAUi.LINE
+	panel.add_theme_stylebox_override("panel", CAUi.style_panel(CAUi.PANEL_2, border, 10, 10))
+	parent.add_child(panel)
+	var box := VBoxContainer.new()
+	box.add_theme_constant_override("separation", 4)
+	panel.add_child(box)
+	var kicker_label := _label(kicker, 9, CAUi.ACCENT if highlight else CAUi.MUTED)
+	kicker_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	box.add_child(kicker_label)
+	var avatar := CAAvatar.new()
+	avatar.custom_minimum_size = Vector2(72, 72)
+	avatar.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+	box.add_child(avatar)
+	var name_label := _label("", 15, CAUi.TEXT)
+	name_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	box.add_child(name_label)
+	var stars := CAStarRow.new(0, 4.5)
+	stars.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+	box.add_child(stars)
+	var info_label := _label("", 11, CAUi.MUTED)
+	info_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	info_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	box.add_child(info_label)
+	var where_label := _label("", 10, CAUi.GOLD)
+	where_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	box.add_child(where_label)
+	return {
+		"panel": panel,
+		"avatar": avatar,
+		"name": name_label,
+		"stars": stars,
+		"info": info_label,
+		"where": where_label,
+	}
 
 
 # ===========================================================================
@@ -742,6 +858,8 @@ func _roll_capsule() -> Dictionary:
 		"role": String(roles[randi_range(0, roles.size() - 1)]),
 		"race": String(races[randi_range(0, races.size() - 1)]),
 		"level": _roll_capsule_level(),
+		"tier": 0,
+		"xp": 0,
 	}
 
 
@@ -773,7 +891,7 @@ func _on_buy_pressed() -> void:
 	capsules_bought += 1
 	if quick_buy:
 		var rolled := _roll_capsule()
-		_inventory_add(String(rolled["role"]), String(rolled["race"]), int(rolled["level"]), 1)
+		_inventory_add(String(rolled["role"]), String(rolled["race"]), int(rolled["level"]))
 		_show_quick_rewards([rolled])
 	else:
 		capsule_stock += 1
@@ -796,7 +914,7 @@ func _on_buy10_pressed() -> void:
 		var results: Array = []
 		for i in range(int(CAConfig.CAPSULE["bulk_count"])):
 			var rolled := _roll_capsule()
-			_inventory_add(String(rolled["role"]), String(rolled["race"]), int(rolled["level"]), 1)
+			_inventory_add(String(rolled["role"]), String(rolled["race"]), int(rolled["level"]))
 			results.append(rolled)
 		_show_quick_rewards(results)
 	else:
@@ -814,7 +932,7 @@ func _on_open_pressed() -> void:
 		var results: Array = []
 		for i in range(count):
 			var rolled := _roll_capsule()
-			_inventory_add(String(rolled["role"]), String(rolled["race"]), int(rolled["level"]), 1)
+			_inventory_add(String(rolled["role"]), String(rolled["race"]), int(rolled["level"]))
 			results.append(rolled)
 		_show_quick_rewards(results)
 	elif count == 1:
@@ -824,7 +942,7 @@ func _on_open_pressed() -> void:
 		var results: Array = []
 		for i in range(count):
 			var rolled := _roll_capsule()
-			_inventory_add(String(rolled["role"]), String(rolled["race"]), int(rolled["level"]), 1)
+			_inventory_add(String(rolled["role"]), String(rolled["race"]), int(rolled["level"]))
 			results.append(rolled)
 		_show_bulk_results(results)
 	_refresh_ui()
@@ -952,8 +1070,10 @@ func _on_result_add() -> void:
 	var role := String(pending["role"])
 	var race := String(pending["race"])
 	var level := int(pending["level"])
+	var tier := int(pending.get("tier", 0))
+	var xp := int(pending.get("xp", 0))
 	pending = {}
-	var fighter := _make_fighter(role, race, level, _random_central_pos())
+	var fighter := _make_fighter(role, race, level, _random_central_pos(), tier, xp)
 	field.append(fighter)
 	selected_field_id = fighter.id
 	selected_inv_key = ""
@@ -966,7 +1086,7 @@ func _on_result_add() -> void:
 func _on_result_bench() -> void:
 	if pending.is_empty():
 		return
-	_inventory_add(String(pending["role"]), String(pending["race"]), int(pending["level"]), 1)
+	_inventory_add(String(pending["role"]), String(pending["race"]), int(pending["level"]), int(pending.get("tier", 0)), int(pending.get("xp", 0)))
 	pending = {}
 	result_overlay.visible = false
 	_refresh_ui()
@@ -1033,11 +1153,15 @@ func _end_run() -> void:
 	_reset_run_buffs()
 
 	if not pending.is_empty():
-		_inventory_add(String(pending["role"]), String(pending["race"]), int(pending["level"]), 1)
+		_inventory_add(String(pending["role"]), String(pending["race"]), int(pending["level"]), int(pending.get("tier", 0)), int(pending.get("xp", 0)))
 		pending = {}
 	result_overlay.visible = false
 	bulk_overlay.visible = false
 	tree_overlay.visible = false
+	merge_overlay.visible = false
+	merge_pending = {}
+	merge_all_mode = false
+	merge_all_done = 0
 
 	field.clear()
 	selected_field_id = -1
@@ -1106,6 +1230,10 @@ func _on_reset_confirmed() -> void:
 	result_overlay.visible = false
 	bulk_overlay.visible = false
 	tree_overlay.visible = false
+	merge_overlay.visible = false
+	merge_pending = {}
+	merge_all_mode = false
+	merge_all_done = 0
 	_reset_flock()
 	_refresh_ui()
 
@@ -1113,44 +1241,54 @@ func _on_reset_confirmed() -> void:
 # ===========================================================================
 #  Roster / merging
 # ===========================================================================
-func _inv_key(role: String, race: String, level: int) -> String:
-	return "%s|%s|%d" % [role, race, level]
+func _unit_key(u: CAFighter) -> String:
+	return "%s|%s|%d|%d|%d" % [u.role, u.race, u.tier, u.level, u.xp]
 
 
-func _parse_key(key: String) -> Dictionary:
+func _parse_inv_key(key: String) -> Dictionary:
 	var parts := key.split("|")
-	return {"role": parts[0], "race": parts[1], "level": int(parts[2])}
+	if parts.size() < 5:
+		return {"role": "warrior", "race": "human", "tier": 0, "level": 1, "xp": 0}
+	return {"role": parts[0], "race": parts[1], "tier": int(parts[2]), "level": int(parts[3]), "xp": int(parts[4])}
 
 
-func _inventory_add(role: String, race: String, level: int, amount: int = 1) -> void:
-	var key := _inv_key(role, race, level)
-	inventory[key] = int(inventory.get(key, 0)) + amount
-	if amount > 0:
-		free_capsule_ready = false
+func _inventory_add(role: String, race: String, level: int, tier: int = 0, xp: int = 0) -> CAFighter:
+	var unit := CAFighter.new(role, race, level, Vector2.ZERO, tier, xp)
+	inventory.append(unit)
+	free_capsule_ready = false
 	inv_dirty = true
+	return unit
 
 
-func _inventory_take(key: String, amount: int = 1) -> int:
-	var have := int(inventory.get(key, 0))
-	var take := mini(have, amount)
-	var left := have - take
-	if left > 0:
-		inventory[key] = left
-	else:
-		inventory.erase(key)
-	inv_dirty = true
-	return take
+func _inventory_find(key: String) -> CAFighter:
+	for unit in inventory:
+		if _unit_key(unit) == key:
+			return unit
+	return null
+
+
+func _inventory_units_for_key(key: String) -> Array:
+	var units: Array = []
+	for unit in inventory:
+		if _unit_key(unit) == key:
+			units.append(unit)
+	return units
+
+
+func _inventory_take_unit(key: String) -> CAFighter:
+	var unit := _inventory_find(key)
+	if unit != null:
+		inventory.erase(unit)
+		inv_dirty = true
+	return unit
 
 
 func _inv_total() -> int:
-	var total := 0
-	for key in inventory:
-		total += int(inventory[key])
-	return total
+	return inventory.size()
 
 
-func _make_fighter(role: String, race: String, level: int, position: Vector2) -> CAFighter:
-	var fighter := CAFighter.new(role, race, level, position)
+func _make_fighter(role: String, race: String, level: int, position: Vector2, tier: int = 0, xp: int = 0) -> CAFighter:
+	var fighter := CAFighter.new(role, race, level, position, tier, xp)
 	fighter.id = next_id
 	next_id += 1
 	_apply_fighter_mods(fighter)
@@ -1164,86 +1302,339 @@ func _find_fighter(id: int) -> CAFighter:
 	return null
 
 
-func _can_merge(role: String, race: String, level: int) -> bool:
+func _xp_required_for_level(level: int) -> int:
 	if level >= int(CAConfig.LEVEL["max"]):
+		return 0
+	return int(CAConfig.XP["base_required"]) + int(CAConfig.XP["step_required"]) * (level - 1)
+
+
+func _xp_progress_text(level: int, xp: int) -> String:
+	var need := _xp_required_for_level(level)
+	if need <= 0:
+		return "MAX LEVEL"
+	return "XP %d / %d" % [xp, need]
+
+
+func _unit_matches(a: CAFighter, b: CAFighter) -> bool:
+	return a != b and a.role == b.role and a.race == b.race and a.tier == b.tier and a.tier < int(CAConfig.TIER["max"])
+
+
+func _can_merge_unit(u: CAFighter) -> bool:
+	if u == null or u.tier >= int(CAConfig.TIER["max"]):
 		return false
-	var total := int(inventory.get(_inv_key(role, race, level), 0))
 	for f in field:
-		if f.role == role and f.race == race and f.level == level:
-			total += 1
-	return total >= 2
+		if _unit_matches(u, f):
+			return true
+	for inv in inventory:
+		if _unit_matches(u, inv):
+			return true
+	return false
 
 
-func _merge_if_possible(role: String, race: String, level: int) -> bool:
-	if level >= int(CAConfig.LEVEL["max"]):
-		return false
-	var key := _inv_key(role, race, level)
-	var field_matches: Array[CAFighter] = []
-	for f in field:
-		if f.role == role and f.race == race and f.level == level:
-			field_matches.append(f)
-	var inv_count := int(inventory.get(key, 0))
-	if field_matches.size() + inv_count < 2:
-		return false
+func _closest_merge_candidate(unit: CAFighter, candidates: Array) -> Dictionary:
+	var best: Dictionary = {}
+	var best_diff := 999999
+	var best_xp := -1
+	for cand in candidates:
+		var other: CAFighter = cand["unit"]
+		var diff := absi(unit.level - other.level)
+		if best.is_empty() or diff < best_diff or (diff == best_diff and other.xp > best_xp):
+			best = cand
+			best_diff = diff
+			best_xp = other.xp
+	return best
 
-	if field_matches.size() >= 2:
-		var a: CAFighter = field_matches[0]
-		var b: CAFighter = field_matches[1]
+
+func _find_merge_partner(sel: Dictionary) -> Dictionary:
+	var unit: CAFighter = sel["unit"]
+	var where := String(sel["where"])
+	if unit == null or unit.tier >= int(CAConfig.TIER["max"]):
+		return {}
+	var candidates: Array = []
+	if where == "field":
+		for f in field:
+			if _unit_matches(unit, f):
+				candidates.append({"unit": f, "where": "field"})
+		if candidates.is_empty():
+			for inv in inventory:
+				if _unit_matches(unit, inv):
+					candidates.append({"unit": inv, "where": "inventory"})
+	else:
+		for inv in inventory:
+			if _unit_matches(unit, inv):
+				candidates.append({"unit": inv, "where": "inventory"})
+		if candidates.is_empty():
+			for f in field:
+				if _unit_matches(unit, f):
+					candidates.append({"unit": f, "where": "field"})
+	if candidates.is_empty():
+		return {}
+	return _closest_merge_candidate(unit, candidates)
+
+
+func _closest_pair_in_list(refs: Array) -> Dictionary:
+	var best := {}
+	var best_diff := 999999
+	var best_xp := -1
+	for i in range(refs.size()):
+		for j in range(i + 1, refs.size()):
+			var a: CAFighter = refs[i]["unit"]
+			var b: CAFighter = refs[j]["unit"]
+			var diff := absi(a.level - b.level)
+			var xp_sum := a.xp + b.xp
+			if best.is_empty() or diff < best_diff or (diff == best_diff and xp_sum > best_xp):
+				best = {"a": refs[i], "b": refs[j]}
+				best_diff = diff
+				best_xp = xp_sum
+	return best
+
+
+func _closest_cross_pair(list_a: Array, list_b: Array) -> Dictionary:
+	var best := {}
+	var best_diff := 999999
+	var best_xp := -1
+	for ra in list_a:
+		var a: CAFighter = ra["unit"]
+		for rb in list_b:
+			var b: CAFighter = rb["unit"]
+			var diff := absi(a.level - b.level)
+			var xp_sum := a.xp + b.xp
+			if best.is_empty() or diff < best_diff or (diff == best_diff and xp_sum > best_xp):
+				best = {"a": ra, "b": rb}
+				best_diff = diff
+				best_xp = xp_sum
+	return best
+
+
+func _find_any_merge_pair() -> Dictionary:
+	for tier in range(0, int(CAConfig.TIER["max"])):
+		for role in CAConfig.ROLES.keys():
+			for race in CAConfig.RACES.keys():
+				var field_units: Array = []
+				for f in field:
+					if f.role == role and f.race == race and f.tier == tier:
+						field_units.append({"unit": f, "where": "field"})
+				var inv_units: Array = []
+				for inv in inventory:
+					if inv.role == role and inv.race == race and inv.tier == tier:
+						inv_units.append({"unit": inv, "where": "inventory"})
+				if field_units.size() + inv_units.size() < 2:
+					continue
+				var pair := {}
+				if field_units.size() >= 2:
+					pair = _closest_pair_in_list(field_units)
+				elif field_units.size() >= 1 and inv_units.size() >= 1:
+					pair = _closest_cross_pair(field_units, inv_units)
+				else:
+					pair = _closest_pair_in_list(inv_units)
+				if not pair.is_empty():
+					return pair
+	return {}
+
+
+func _merge_result(a: CAFighter, b: CAFighter) -> Dictionary:
+	var max_level := int(CAConfig.LEVEL["max"])
+	var new_tier := mini(int(CAConfig.TIER["max"]), a.tier + 1)
+	var new_level := clampi(int(round(float(a.level + b.level) * 0.5)), 1, max_level)
+	var new_xp := int(round(float(a.xp + b.xp) * 0.5))
+	if new_level >= max_level:
+		new_xp = 0
+	else:
+		new_xp = clampi(new_xp, 0, maxi(0, _xp_required_for_level(new_level) - 1))
+	return {
+		"role": a.role,
+		"race": a.race,
+		"tier": new_tier,
+		"level": new_level,
+		"xp": new_xp,
+	}
+
+
+func _selected_unit_ref() -> Dictionary:
+	if selected_field_id >= 0:
+		var f := _find_fighter(selected_field_id)
+		if f != null:
+			return {"unit": f, "where": "field"}
+	if selected_inv_key != "":
+		var unit := _inventory_find(selected_inv_key)
+		if unit != null:
+			return {"unit": unit, "where": "inventory"}
+	return {}
+
+
+func _request_merge_for_unit(unit: CAFighter, where: String) -> void:
+	if state != State.PREP:
+		_flash_status("Merging is prep-only.")
+		return
+	if unit == null:
+		return
+	if unit.tier >= int(CAConfig.TIER["max"]):
+		_flash_status("Already at max stars.")
+		return
+	var partner := _find_merge_partner({"unit": unit, "where": where})
+	if partner.is_empty():
+		_flash_status("No matching pair.")
+		return
+	merge_all_mode = false
+	merge_all_done = 0
+	_show_merge_preview({"unit": unit, "where": where}, partner)
+
+
+func _show_merge_preview(a_ref: Dictionary, b_ref: Dictionary) -> void:
+	var a: CAFighter = a_ref["unit"]
+	var b: CAFighter = b_ref["unit"]
+	var result := _merge_result(a, b)
+	var result_where := "field" if (String(a_ref["where"]) == "field" or String(b_ref["where"]) == "field") else "inventory"
+	merge_pending = {"a": a_ref, "b": b_ref, "result": result}
+	merge_title.text = ("MERGE ALL — STEP %d" % (merge_all_done + 1)) if merge_all_mode else "MERGE — CONFIRM"
+	merge_subtitle.text = "Merging consumes both characters. One star is added and the levels are averaged."
+	_fill_merge_slot(merge_slots[0], a, "CONSUMED · " + ("PARTY" if String(a_ref["where"]) == "field" else "INVENTORY"))
+	_fill_merge_slot(merge_slots[1], b, "CONSUMED · " + ("PARTY" if String(b_ref["where"]) == "field" else "INVENTORY"))
+	_fill_merge_slot(merge_slots[2], result, "NEW · " + ("PARTY" if result_where == "field" else "INVENTORY"))
+	merge_hint.text = "New level = round((%d + %d) / 2) = %d. Both consumed characters are gone permanently.\n%s." % [
+		a.level,
+		b.level,
+		int(result["level"]),
+		"The new character stays on the field" if result_where == "field" else "The new character goes to the inventory",
+	]
+	merge_overlay.visible = true
+
+
+func _fill_merge_slot(slot: Dictionary, data, where_text: String) -> void:
+	var role: String
+	var race: String
+	var level: int
+	var tier: int
+	var xp: int
+	if data is CAFighter:
+		var unit: CAFighter = data
+		role = unit.role
+		race = unit.race
+		level = unit.level
+		tier = unit.tier
+		xp = unit.xp
+	else:
+		var info: Dictionary = data
+		role = String(info["role"])
+		race = String(info["race"])
+		level = int(info["level"])
+		tier = int(info["tier"])
+		xp = int(info["xp"])
+	var avatar: CAAvatar = slot["avatar"]
+	avatar.set_unit(role, race, level)
+	var name_label: Label = slot["name"]
+	name_label.text = String(CAConfig.ROLES[role]["name"])
+	var stars: CAStarRow = slot["stars"]
+	stars.set_tier(tier)
+	var info_label: Label = slot["info"]
+	info_label.text = "%s · Lv %d\n%s" % [String(CAConfig.RACES[race]["name"]), level, _xp_progress_text(level, xp)]
+	var where_label: Label = slot["where"]
+	where_label.text = where_text
+
+
+func _execute_merge(a_ref: Dictionary, b_ref: Dictionary, result: Dictionary) -> void:
+	var a: CAFighter = a_ref["unit"]
+	var b: CAFighter = b_ref["unit"]
+	var role := String(result["role"])
+	var race := String(result["race"])
+	var new_tier := int(result["tier"])
+	var new_level := int(result["level"])
+	var new_xp := int(result["xp"])
+	var a_field := String(a_ref["where"]) == "field"
+	var b_field := String(b_ref["where"]) == "field"
+	if a_field and b_field:
 		var pos := a.position
 		field.erase(a)
 		field.erase(b)
-		var merged := _make_fighter(role, race, level + 1, pos)
+		var merged := _make_fighter(role, race, new_level, pos, new_tier, new_xp)
+		merged.hp = merged.max_hp
 		field.append(merged)
-	elif field_matches.size() == 1 and inv_count >= 1:
-		var target: CAFighter = field_matches[0]
-		_inventory_take(key, 1)
-		target.level += 1
-		_apply_fighter_mods(target)
-		target.hp = target.max_hp
+		selected_field_id = merged.id
+		selected_inv_key = ""
+	elif a_field or b_field:
+		var field_unit: CAFighter = a if a_field else b
+		var inv_unit: CAFighter = b if a_field else a
+		inventory.erase(inv_unit)
+		field_unit.tier = new_tier
+		field_unit.level = new_level
+		field_unit.xp = new_xp
+		_apply_fighter_mods(field_unit)
+		field_unit.hp = field_unit.max_hp
+		selected_field_id = field_unit.id
+		selected_inv_key = ""
 	else:
-		_inventory_take(key, 2)
-		_inventory_add(role, race, level + 1, 1)
-
+		inventory.erase(a)
+		inventory.erase(b)
+		var merged := _inventory_add(role, race, new_level, new_tier, new_xp)
+		selected_field_id = -1
+		selected_inv_key = _unit_key(merged)
 	field_dirty = true
 	inv_dirty = true
 	detail_dirty = true
-	return true
 
 
-func _merge_all_step() -> int:
-	var merges := 0
-	while merges < 400:
-		var did := false
-		for level in range(1, int(CAConfig.LEVEL["max"])):
-			for role in CAConfig.ROLES.keys():
-				for race in CAConfig.RACES.keys():
-					if _merge_if_possible(String(role), String(race), level):
-						did = true
-						merges += 1
-						break
-				if did:
-					break
-			if did:
-				break
-		if not did:
-			break
-	if merges > 0:
-		field_dirty = true
-		inv_dirty = true
-		detail_dirty = true
-	return merges
+func _on_merge_selected() -> void:
+	if state != State.PREP:
+		return
+	var sel := _selected_unit_ref()
+	if sel.is_empty():
+		_flash_status("Select a character to merge.")
+		return
+	var unit: CAFighter = sel["unit"]
+	_request_merge_for_unit(unit, String(sel["where"]))
+
+
+func _on_merge_confirm() -> void:
+	if merge_pending.is_empty():
+		return
+	var a_ref: Dictionary = merge_pending["a"]
+	var b_ref: Dictionary = merge_pending["b"]
+	var result: Dictionary = merge_pending["result"]
+	_execute_merge(a_ref, b_ref, result)
+	merge_pending = {}
+	if merge_all_mode:
+		merge_all_done += 1
+		var pair := _find_any_merge_pair()
+		if pair.is_empty():
+			var done := merge_all_done
+			merge_all_mode = false
+			merge_all_done = 0
+			merge_overlay.visible = false
+			_flash_status("Merged %d pair%s." % [done, "" if done == 1 else "s"])
+			_refresh_ui()
+		else:
+			_refresh_ui()
+			_show_merge_preview(pair["a"], pair["b"])
+	else:
+		merge_overlay.visible = false
+		_refresh_ui()
+
+
+func _on_merge_cancel() -> void:
+	var stopped := merge_all_mode and merge_all_done > 0
+	var done := merge_all_done
+	merge_overlay.visible = false
+	merge_pending = {}
+	merge_all_mode = false
+	merge_all_done = 0
+	if stopped:
+		_flash_status("Merge all stopped after %d merge%s." % [done, "" if done == 1 else "s"])
+	else:
+		_flash_status("Merge cancelled.")
+	_refresh_ui()
 
 
 func _on_merge_all() -> void:
 	if state != State.PREP:
 		_flash_status("Merging is prep-only.")
 		return
-	var merges := _merge_all_step()
-	if merges > 0:
-		_flash_status("Merged %d pair%s." % [merges, "" if merges == 1 else "s"])
-	else:
+	var pair := _find_any_merge_pair()
+	if pair.is_empty():
 		_flash_status("Nothing to merge.")
-	_refresh_ui()
+		return
+	merge_all_mode = true
+	merge_all_done = 0
+	_show_merge_preview(pair["a"], pair["b"])
 
 
 # ===========================================================================
@@ -1424,8 +1815,8 @@ func click_field(id: int) -> void:
 		var f := _find_fighter(id)
 		if f == null:
 			return
-		var key := _inv_key(f.role, f.race, f.level)
-		_inventory_add(f.role, f.race, f.level, 1)
+		var key := _unit_key(f)
+		_inventory_add(f.role, f.race, f.level, f.tier, f.xp)
 		field.erase(f)
 		selected_field_id = -1
 		selected_inv_key = key
@@ -1450,7 +1841,7 @@ func _on_bench_selected() -> void:
 	var f := _find_fighter(selected_field_id)
 	if f == null:
 		return
-	_inventory_add(f.role, f.race, f.level, 1)
+	_inventory_add(f.role, f.race, f.level, f.tier, f.xp)
 	field.erase(f)
 	selected_field_id = -1
 	field_dirty = true
@@ -1465,41 +1856,16 @@ func _on_field_selected() -> void:
 	if field.size() >= _party_limit():
 		_flash_status("Party is full.")
 		return
-	var p := _parse_key(selected_inv_key)
-	if int(inventory.get(selected_inv_key, 0)) <= 0:
+	var unit := _inventory_take_unit(selected_inv_key)
+	if unit == null:
 		return
-	_inventory_take(selected_inv_key, 1)
-	var fighter := _make_fighter(String(p["role"]), String(p["race"]), int(p["level"]), _random_central_pos())
+	var fighter := _make_fighter(unit.role, unit.race, unit.level, _random_central_pos(), unit.tier, unit.xp)
 	field.append(fighter)
 	selected_field_id = fighter.id
 	selected_inv_key = ""
 	field_dirty = true
 	inv_dirty = true
 	detail_dirty = true
-	_refresh_ui()
-
-
-func _on_merge_selected() -> void:
-	if state != State.PREP:
-		return
-	if selected_field_id >= 0:
-		var f := _find_fighter(selected_field_id)
-		if f != null:
-			_merge_key(f.role, f.race, f.level)
-	elif selected_inv_key != "":
-		var p := _parse_key(selected_inv_key)
-		_merge_key(String(p["role"]), String(p["race"]), int(p["level"]))
-
-
-func _merge_key(role: String, race: String, level: int) -> void:
-	if state != State.PREP:
-		return
-	if level >= int(CAConfig.LEVEL["max"]):
-		_flash_status("Already max level.")
-		return
-	if not _merge_if_possible(role, race, level):
-		_flash_status("No matching pair.")
-		return
 	_refresh_ui()
 
 
@@ -1514,11 +1880,10 @@ func _on_inv_field(key: String) -> void:
 	if field.size() >= _party_limit():
 		_flash_status("Party is full.")
 		return
-	var p := _parse_key(key)
-	if int(inventory.get(key, 0)) <= 0:
+	var unit := _inventory_take_unit(key)
+	if unit == null:
 		return
-	_inventory_take(key, 1)
-	var fighter := _make_fighter(String(p["role"]), String(p["race"]), int(p["level"]), _random_central_pos())
+	var fighter := _make_fighter(unit.role, unit.race, unit.level, _random_central_pos(), unit.tier, unit.xp)
 	field.append(fighter)
 	selected_field_id = fighter.id
 	selected_inv_key = ""
@@ -1528,8 +1893,16 @@ func _on_inv_field(key: String) -> void:
 	_refresh_ui()
 
 
-func _on_inv_merge(role: String, race: String, level: int) -> void:
-	_merge_key(role, race, level)
+func _on_inv_merge(key: String) -> void:
+	if state != State.PREP:
+		_flash_status("Merging is prep-only.")
+		return
+	var unit := _inventory_find(key)
+	if unit == null:
+		return
+	selected_field_id = -1
+	selected_inv_key = key
+	_request_merge_for_unit(unit, "inventory")
 
 
 func _on_arena_click(position: Vector2) -> void:
@@ -2174,11 +2547,47 @@ func _kill_enemy(enemy: CAEnemy) -> void:
 	enemy.dead = true
 	var gain := float(enemy.coin) * money_mult * _tree_coin_mult()
 	kills += 1
+	_grant_kill_xp()
 	_spawn_coin(enemy.position, gain)
 	if randf() < float(CAConfig.PICKUPS["stat_drop_chance"]):
 		_spawn_stat_pickup(enemy.position)
 	add_effect("burst", enemy.position, enemy.radius + 10.0, enemy.color, 0.25)
 	enemies.erase(enemy)
+
+
+func _grant_kill_xp() -> void:
+	var amount := int(CAConfig.XP["per_kill"])
+	if amount <= 0:
+		return
+	for f in field:
+		if f.alive:
+			_grant_xp(f, amount)
+
+
+func _grant_xp(f: CAFighter, amount: int) -> void:
+	var max_level := int(CAConfig.LEVEL["max"])
+	if f.level >= max_level:
+		f.xp = 0
+		return
+	f.xp += amount
+	var gained := 0
+	while f.level < max_level:
+		var need := f.xp_required()
+		if need <= 0 or f.xp < need:
+			break
+		f.xp -= need
+		var old_max := f.max_hp
+		f.level += 1
+		gained += 1
+		_apply_fighter_mods(f)
+		f.hp = minf(f.max_hp, f.hp + maxf(0.0, f.max_hp - old_max))
+		if f.level >= max_level:
+			f.xp = 0
+			break
+	if gained > 0:
+		add_effect("ring", f.position, 34.0, CAUi.GREEN, 0.45)
+		_add_damage_text(f.position + Vector2(0.0, -30.0), "LEVEL %d" % f.level, CAUi.GREEN, true)
+		detail_dirty = true
 
 
 func _spawn_coin(position: Vector2, value: float) -> void:
@@ -2425,9 +2834,9 @@ func _update_labels() -> void:
 		if field.is_empty():
 			lbl_status.text = "Buy capsules, open them, and add to party."
 		else:
-			lbl_status.text = "Prep: merge, fill the party, then Start Run."
+			lbl_status.text = "Prep: merge stars, fill the party, then Start Run."
 	elif state == State.RUNNING:
-		lbl_status.text = "Run in progress — buy capsules or deploy from the inventory."
+		lbl_status.text = "Run in progress — buy capsules; party changes are prep-only."
 	else:
 		lbl_status.text = "Run over. Fallen characters are gone; continue to prep."
 
@@ -2490,10 +2899,11 @@ func _rebuild_inventory() -> void:
 		inv_box.remove_child(child)
 		child.queue_free()
 
-	var keys: Array = []
-	for key in inventory:
-		if int(inventory[key]) > 0:
-			keys.append(String(key))
+	var counts := {}
+	for unit in inventory:
+		var key := _unit_key(unit)
+		counts[key] = int(counts.get(key, 0)) + 1
+	var keys: Array = counts.keys()
 	keys.sort_custom(_inv_sort)
 
 	if keys.is_empty():
@@ -2501,24 +2911,30 @@ func _rebuild_inventory() -> void:
 		return
 
 	for key in keys:
-		_add_inventory_row(String(key))
+		_add_inventory_row(String(key), int(counts[key]))
 
 
 func _inv_sort(a: String, b: String) -> bool:
-	var pa := _parse_key(a)
-	var pb := _parse_key(b)
+	var pa := _parse_inv_key(a)
+	var pb := _parse_inv_key(b)
+	if int(pa["tier"]) != int(pb["tier"]):
+		return int(pa["tier"]) > int(pb["tier"])
 	if int(pa["level"]) != int(pb["level"]):
 		return int(pa["level"]) > int(pb["level"])
 	if String(pa["role"]) != String(pb["role"]):
 		return String(pa["role"]) < String(pb["role"])
-	return String(pa["race"]) < String(pb["race"])
+	if String(pa["race"]) != String(pb["race"]):
+		return String(pa["race"]) < String(pb["race"])
+	return int(pa["xp"]) > int(pb["xp"])
 
 
-func _add_inventory_row(key: String) -> void:
-	var p := _parse_key(key)
+func _add_inventory_row(key: String, count: int) -> void:
+	var p := _parse_inv_key(key)
 	var role := String(p["role"])
 	var race := String(p["race"])
 	var level := int(p["level"])
+	var tier := int(p["tier"])
+	var xp := int(p["xp"])
 
 	var row := PanelContainer.new()
 	var style := CAUi.style_panel(CAUi.PANEL, CAUi.LINE, 9, 8)
@@ -2542,23 +2958,34 @@ func _add_inventory_row(key: String) -> void:
 	info.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	info.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	h.add_child(info)
-	info.add_child(_label(String(CAConfig.ROLES[role]["name"]), 12, CAUi.TEXT))
-	var sub := _label("%s · Lv %d" % [String(CAConfig.RACES[race]["name"]), level], 10, CAUi.level_color(level))
+	var title_row := HBoxContainer.new()
+	title_row.add_theme_constant_override("separation", 6)
+	title_row.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	info.add_child(title_row)
+	var name_label := _label(String(CAConfig.ROLES[role]["name"]), 12, CAUi.TEXT)
+	name_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	title_row.add_child(name_label)
+	var stars := CAStarRow.new(tier, 3.0)
+	stars.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	title_row.add_child(stars)
+	var sub_text := "%s · Lv %d · %s" % [String(CAConfig.RACES[race]["name"]), level, _xp_progress_text(level, xp)]
+	var sub := _label(sub_text, 10, CAUi.level_color(level))
 	sub.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	info.add_child(sub)
 
-	var count := _label("x%d" % int(inventory[key]), 12, CAUi.GOLD)
-	count.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	h.add_child(count)
+	var count_label := _label("x%d" % count, 12, CAUi.GOLD)
+	count_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	h.add_child(count_label)
 
 	var field_btn := _button("Party", _on_inv_field.bind(key))
 	field_btn.custom_minimum_size = Vector2(54, 0)
 	field_btn.disabled = state != State.PREP or field.size() >= _party_limit()
 	h.add_child(field_btn)
 
-	var merge_btn := _button("Merge", _on_inv_merge.bind(role, race, level))
+	var merge_btn := _button("Merge", _on_inv_merge.bind(key))
 	merge_btn.custom_minimum_size = Vector2(54, 0)
-	merge_btn.disabled = state != State.PREP or not _can_merge(role, race, level)
+	var sample := _inventory_find(key)
+	merge_btn.disabled = state != State.PREP or sample == null or not _can_merge_unit(sample)
 	h.add_child(merge_btn)
 
 
@@ -2571,6 +2998,7 @@ func _update_detail() -> void:
 			return
 		_show_detail_content(true)
 		detail_avatar.set_unit(f.role, f.race, f.level)
+		detail_stars.set_tier(f.tier)
 		detail_name.text = String(CAConfig.ROLES[f.role]["name"])
 		detail_sub.text = "%s · Lv %d · %s" % [
 			String(CAConfig.RACES[f.race]["name"]),
@@ -2584,44 +3012,46 @@ func _update_detail() -> void:
 		detail_values["CRIT"].text = "%d%%" % int(round(f.crit * 100.0))
 		detail_values["RNG"].text = "%d" % int(f.attack_range)
 		detail_values["MOV"].text = "%d" % int(f.move_speed)
+		detail_xp.text = _xp_progress_text(f.level, f.xp)
 		detail_skill1.text = _skill_label(f.skill1, f.skill1_timer, true)
 		detail_skill2.visible = f.skill3 != ""
 		detail_skill2.text = _skill_label(f.skill3, f.skill3_timer, true) if f.skill3 != "" else ""
 		btn_bench.visible = true
 		btn_field.visible = false
 		btn_bench.disabled = state != State.PREP
-		btn_merge.disabled = state != State.PREP or not _can_merge(f.role, f.race, f.level)
+		btn_merge.disabled = state != State.PREP or not _can_merge_unit(f)
 	elif selected_inv_key != "":
-		var p := _parse_key(selected_inv_key)
-		var count := int(inventory.get(selected_inv_key, 0))
-		if count <= 0:
+		var f := _inventory_find(selected_inv_key)
+		if f == null:
 			selected_inv_key = ""
 			_show_detail_empty()
 			return
-		var f := CAFighter.new(String(p["role"]), String(p["race"]), int(p["level"]), Vector2.ZERO)
+		var count := _inventory_units_for_key(selected_inv_key).size()
 		_apply_fighter_mods(f)
 		_show_detail_content(true)
-		detail_avatar.set_unit(String(p["role"]), String(p["race"]), int(p["level"]))
-		detail_name.text = String(CAConfig.ROLES[String(p["role"])]["name"])
+		detail_avatar.set_unit(f.role, f.race, f.level)
+		detail_stars.set_tier(f.tier)
+		detail_name.text = String(CAConfig.ROLES[f.role]["name"])
 		detail_sub.text = "%s · Lv %d · x%d in inventory" % [
-			String(CAConfig.RACES[String(p["race"])]["name"]),
-			int(p["level"]),
+			String(CAConfig.RACES[f.race]["name"]),
+			f.level,
 			count,
 		]
-		detail_sub.add_theme_color_override("font_color", CAUi.level_color(int(p["level"])))
+		detail_sub.add_theme_color_override("font_color", CAUi.level_color(f.level))
 		detail_values["HP"].text = "%d" % int(ceil(f.max_hp))
 		detail_values["DMG"].text = "%.1f" % f.damage
 		detail_values["ATK"].text = "%.2fs" % f.attack_interval
 		detail_values["CRIT"].text = "%d%%" % int(round(f.crit * 100.0))
 		detail_values["RNG"].text = "%d" % int(f.attack_range)
 		detail_values["MOV"].text = "%d" % int(f.move_speed)
+		detail_xp.text = _xp_progress_text(f.level, f.xp)
 		detail_skill1.text = _skill_label(f.skill1, 0.0, false)
 		detail_skill2.visible = f.skill3 != ""
 		detail_skill2.text = _skill_label(f.skill3, 0.0, false) if f.skill3 != "" else ""
 		btn_bench.visible = false
 		btn_field.visible = true
 		btn_field.disabled = state != State.PREP or field.size() >= _party_limit()
-		btn_merge.disabled = state != State.PREP or not _can_merge(String(p["role"]), String(p["race"]), int(p["level"]))
+		btn_merge.disabled = state != State.PREP or not _can_merge_unit(f)
 	else:
 		_show_detail_empty()
 
@@ -2652,6 +3082,7 @@ func _update_detail_live() -> void:
 	if f == null:
 		return
 	detail_values["HP"].text = "%d / %d" % [int(ceil(f.hp)), int(ceil(f.max_hp))]
+	detail_xp.text = _xp_progress_text(f.level, f.xp)
 	detail_skill1.text = _skill_label(f.skill1, f.skill1_timer, true)
 	if f.skill3 != "":
 		detail_skill2.text = _skill_label(f.skill3, f.skill3_timer, true)
