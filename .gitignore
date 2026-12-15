@@ -4,3 +4,9 @@
 # OS junk
 .DS_Store
 Thumbs.db
+
+# Local review captures (temporary)
+.ux_review/
+
+# Local DeepSeek Harness agent bundle (declarative tooling, not game content)
+dsh/
