@@ -1085,7 +1085,7 @@ func _show_quick_rewards(results: Array) -> void:
 		name_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		name_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		row.add_child(name_label)
-		var level_label := _label("Lv %d" % level, 10, CAUi.level_color(level))
+		var level_label := _label(CAUi.level_label(level), 10, CAUi.level_color(level))
 		level_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		row.add_child(level_label)
 		if i == 0 and sorted.size() > 1:
@@ -1122,7 +1122,7 @@ func _show_bulk_results(results: Array) -> void:
 		info.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		row_box.add_child(info)
 		info.add_child(_label(String(CAConfig.ROLES[role]["name"]), 13, CAUi.TEXT))
-		info.add_child(_label("%s · Lv %d" % [String(CAConfig.RACES[race]["name"]), level], 10, CAUi.level_color(level)))
+		info.add_child(_label("%s · %s" % [String(CAConfig.RACES[race]["name"]), CAUi.level_label(level)], 10, CAUi.level_color(level)))
 		if i == 0:
 			var best := _label("BEST", 10, CAUi.GOLD)
 			best.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
@@ -1156,7 +1156,7 @@ func _show_result() -> void:
 	var race_data: Dictionary = CAConfig.RACES[race]
 	result_avatar.set_unit(role, race, level)
 	result_name.text = String(role_data["name"])
-	result_race.text = "%s · Level %d · %s" % [String(race_data["name"]), level, String(race_data["desc"])]
+	result_race.text = "%s · %s · %s" % [String(race_data["name"]), CAUi.level_label(level), String(race_data["desc"])]
 	result_race.add_theme_color_override("font_color", CAUi.level_color(level))
 	var s1 := String(role_data["skill1"])
 	var s3 := String(role_data["skill3"])
@@ -1529,15 +1529,13 @@ func _find_fighter(id: int) -> CAFighter:
 
 
 func _xp_required_for_level(level: int) -> int:
-	if level >= int(CAConfig.LEVEL["max"]):
-		return 0
-	return int(CAConfig.XP["base_required"]) + int(CAConfig.XP["step_required"]) * (level - 1)
+	return CAConfig.xp_required_for_level(level)
 
 
 func _xp_progress_text(level: int, xp: int) -> String:
 	var need := _xp_required_for_level(level)
 	if need <= 0:
-		return "MAX LEVEL"
+		return "MAX"
 	return "XP %d / %d" % [xp, need]
 
 
@@ -1753,7 +1751,10 @@ func _fill_merge_slot(slot: Dictionary, data, where_text: String) -> void:
 	var stars: CAStarRow = slot["stars"]
 	stars.set_tier(tier)
 	var info_label: Label = slot["info"]
-	info_label.text = "%s · Lv %d\n%s" % [String(CAConfig.RACES[race]["name"]), level, _xp_progress_text(level, xp)]
+	var info_text := "%s · %s" % [String(CAConfig.RACES[race]["name"]), CAUi.level_label(level)]
+	if level < int(CAConfig.LEVEL["max"]):
+		info_text += "\n" + _xp_progress_text(level, xp)
+	info_label.text = info_text
 	var where_label: Label = slot["where"]
 	where_label.text = where_text
 
@@ -2818,7 +2819,8 @@ func _grant_xp(f: CAFighter, amount: int) -> void:
 			break
 	if gained > 0:
 		add_effect("ring", f.position, 34.0, CAUi.GREEN, 0.45)
-		_add_damage_text(f.position + Vector2(0.0, -30.0), "LEVEL %d" % f.level, CAUi.GREEN, true)
+		var level_text := "MAX LEVEL" if f.level >= max_level else "LEVEL %d" % f.level
+		_add_damage_text(f.position + Vector2(0.0, -30.0), level_text, CAUi.GREEN, true)
 		detail_dirty = true
 		_save_progress()
 
@@ -3519,7 +3521,9 @@ func _add_inventory_row(key: String, count: int) -> void:
 	var stars := CAStarRow.new(tier, 3.0)
 	stars.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	title_row.add_child(stars)
-	var sub_text := "%s · Lv %d · %s" % [String(CAConfig.RACES[race]["name"]), level, _xp_progress_text(level, xp)]
+	var sub_text := "%s · %s" % [String(CAConfig.RACES[race]["name"]), CAUi.level_label(level)]
+	if level < int(CAConfig.LEVEL["max"]):
+		sub_text += " · " + _xp_progress_text(level, xp)
 	var sub := _label(sub_text, 10, CAUi.level_color(level))
 	sub.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	info.add_child(sub)
@@ -3551,9 +3555,9 @@ func _update_detail() -> void:
 		detail_avatar.set_unit(f.role, f.race, f.level)
 		detail_stars.set_tier(f.tier)
 		detail_name.text = String(CAConfig.ROLES[f.role]["name"])
-		detail_sub.text = "%s · Lv %d · %s" % [
+		detail_sub.text = "%s · %s · %s" % [
 			String(CAConfig.RACES[f.race]["name"]),
-			f.level,
+			CAUi.level_label(f.level),
 			"Active" if f.alive else "Knocked out",
 		]
 		detail_sub.add_theme_color_override("font_color", CAUi.level_color(f.level))
@@ -3583,9 +3587,9 @@ func _update_detail() -> void:
 		detail_avatar.set_unit(f.role, f.race, f.level)
 		detail_stars.set_tier(f.tier)
 		detail_name.text = String(CAConfig.ROLES[f.role]["name"])
-		detail_sub.text = "%s · Lv %d · x%d in inventory" % [
+		detail_sub.text = "%s · %s · x%d in inventory" % [
 			String(CAConfig.RACES[f.race]["name"]),
-			f.level,
+			CAUi.level_label(f.level),
 			count,
 		]
 		detail_sub.add_theme_color_override("font_color", CAUi.level_color(f.level))

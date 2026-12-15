@@ -77,9 +77,19 @@ static func race_color(race: String) -> Color:
 	return CAConfig.RACES[race]["color"] as Color
 
 
-## Level colour ramp: grey at 0, green at 5, golden yellow at 10.
+## Character level label: the cap (20) is shown as MAX everywhere.
+static func level_text(level: int) -> String:
+	return "MAX" if level >= int(CAConfig.LEVEL["max"]) else str(level)
+
+
+static func level_label(level: int) -> String:
+	return "MAX" if level >= int(CAConfig.LEVEL["max"]) else "Lv %d" % level
+
+
+## Level colour ramp: grey at 0, green at half the cap, golden yellow at the cap.
 static func level_color(level: int) -> Color:
-	var t := clampf(float(level) / 10.0, 0.0, 1.0)
+	var max_level := maxf(1.0, float(CAConfig.LEVEL["max"]))
+	var t := clampf(float(level) / max_level, 0.0, 1.0)
 	var grey := Color(0.58, 0.62, 0.68)
 	var green := Color(0.361, 0.949, 0.659)
 	var gold := Color(1.0, 0.831, 0.369)
@@ -129,11 +139,17 @@ static func draw_avatar(canvas: CanvasItem, center: Vector2, radius: float, role
 	draw_text_center(canvas, center, glyph, glyph_size, Color(0.039, 0.051, 0.086))
 
 	var level_col := level_color(level)
+	var level_label := level_text(level)
 	var badge_radius := maxf(7.0, radius * 0.5)
+	if level_label.length() > 2:
+		badge_radius = maxf(badge_radius, radius * 0.62)
 	var badge_center := center + Vector2(radius * 0.92, -radius * 0.92)
 	canvas.draw_circle(badge_center, badge_radius, Color(0.043, 0.063, 0.125))
 	canvas.draw_arc(badge_center, badge_radius, 0.0, TAU, 24, level_col, 1.4, true)
-	draw_text_center(canvas, badge_center, str(level), int(maxf(8.0, badge_radius * 1.15)), level_col)
+	var badge_font := int(maxf(8.0, badge_radius * 1.15))
+	if level_label.length() > 2:
+		badge_font = int(maxf(7.0, badge_radius * 0.9))
+	draw_text_center(canvas, badge_center, level_label, badge_font, level_col)
 
 
 static func draw_hp_bar(canvas: CanvasItem, rect: Rect2, pct: float, fill: Color) -> void:

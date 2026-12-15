@@ -49,9 +49,7 @@ func _init(p_role: String = "warrior", p_race: String = "human", p_level: int = 
 
 ## XP still needed to reach the next level. Returns 0 at the level cap.
 func xp_required() -> int:
-	if level >= int(CAConfig.LEVEL["max"]):
-		return 0
-	return int(CAConfig.XP["base_required"]) + int(CAConfig.XP["step_required"]) * (level - 1)
+	return CAConfig.xp_required_for_level(level)
 
 
 func recompute_stats() -> void:
@@ -70,7 +68,7 @@ func recompute_stats() -> void:
 	max_hp = float(base["hp"]) * hp_power * tier_mult
 	damage = float(base["damage"]) * power * float(race_data["damage"]) * tier_mult
 	attack_interval = float(base["interval"]) / as_mult / float(race_data["attack_speed"]) / tier_mult
-	attack_range = float(base["range"]) * tier_mult
+	attack_range = float(base["range"]) * (1.0 + float(CAConfig.LEVEL["range_step"]) * l) * tier_mult
 	move_speed = float(base["move"]) * (1.0 + float(CAConfig.LEVEL["move_step"]) * l) * float(CAConfig.GLOBAL["move_mult"]) * tier_mult
 	crit = minf(1.0, (float(base["crit"]) + float(CAConfig.LEVEL["crit_step"]) * l) * tier_mult)
 	cooldown_mult = float(race_data["cooldown"])

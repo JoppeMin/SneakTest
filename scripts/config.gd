@@ -149,7 +149,7 @@ const COMBAT := {
 
 ## Diminishing per-level scaling: 1 + step * (level - 1) ^ exp
 const LEVEL := {
-	"max": 10,
+	"max": 20,
 	"power_step": 0.30,
 	"power_exp": 0.80,
 	"hp_step": 0.28,
@@ -158,16 +158,25 @@ const LEVEL := {
 	"as_exp": 0.85,
 	"crit_step": 0.015,
 	"move_step": 0.04,
+	"range_step": 0.01,
 }
 
 ## Character levels are earned with XP while fielded. Every living party
 ## member gets `per_kill` XP for each enemy the party kills. The next level
-## costs base_required + step_required * (level - 1).
+## costs base_required * growth ^ (level - 1): exponential, with the first
+## level tuned to roughly one cleared run level.
 const XP := {
 	"per_kill": 1,
-	"base_required": 12,
-	"step_required": 6,
+	"base_required": 30,
+	"growth": 1.2,
 }
+
+
+static func xp_required_for_level(level: int) -> int:
+	if level >= int(LEVEL["max"]):
+		return 0
+	return int(round(float(XP["base_required"]) * pow(float(XP["growth"]), float(level - 1))))
+
 
 ## Merge tiers. Every character starts at 0 stars; merging two characters of
 ## the same role, race and star tier adds one star, up to the max. The three

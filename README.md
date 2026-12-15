@@ -109,13 +109,15 @@ rolled separately:
 
 After that, characters **gain XP by fighting**. Every living member of the
 party gets **1 XP for every enemy the party kills**; the next level costs
-`12 + 6 × (level − 1)` XP (12, 18, 24, ...). Levels raise HP, damage, attack
-speed, crit and move speed; level 3 unlocks the second skill. Levels cap at
-**10**. XP progress is kept on the character — in the party or in the inventory
-— and is shown as an XP bar on party cards plus a numeric `XP a / b` in cards
-and the detail panel. Level-ups heal the extra max HP gained.
+`round(30 × 1.2 ^ (level − 1))` XP (30, 36, 43, 52, ...), so Lv1 → Lv2 is about
+one cleared run level. Levels raise HP, damage, attack speed, range (1% per
+level), crit and move speed; level 3 unlocks the second skill. Levels cap at
+**20** and the cap is displayed as **MAX** instead of the number 20. XP progress
+is kept on the character — in the party or in the inventory — and is shown as
+an XP bar on party cards plus a numeric `XP a / b` in cards and the detail
+panel. Level-ups heal the extra max HP gained.
 
-**Level colour ramp (0 → 10):** grey → green at 5 → golden yellow at 10. It is
+**Level colour ramp (0 → 20):** grey → green at 10 → golden yellow at 20. It is
 used on avatar level badges, the party-card top tick, inventory level text, the
 detail panel and the capsule result.
 
@@ -378,8 +380,9 @@ knockback), enemy scaling/types, money multiplier, caps.
 - **Capsule drops:** edit `CAConfig.CAPSULE.level_rates` (the 70/25/4/0.95/0.05
   table) and `bulk_count` (10). The **party limit** is `1 + party skill-tree
   level`, capped by `MAX_FIELD` (5); `CAConfig.TEAM.max_field` is that max.
-- **XP & stars:** edit `CAConfig.XP` (`per_kill`, `base_required`,
-  `step_required`) and `CAConfig.TIER.max` (3 stars). The merge preview and
+- **XP & stars:** edit `CAConfig.XP` (`per_kill`, `base_required`, `growth`),
+  `CAConfig.LEVEL.max` (20) and `CAConfig.LEVEL.range_step` (per-level range
+  growth), and `CAConfig.TIER.max` (3 stars). The merge preview and
   confirmation flow lives in `main.gd`'s roster/merging section
   (`_request_merge_for_unit`, `_find_any_merge_pair`, `_merge_result`); star
   stat multipliers are `CAConfig.TIER.stat_multipliers`.
@@ -499,14 +502,17 @@ knockback), enemy scaling/types, money multiplier, caps.
 - Enemy avoidance: with a stationary enemy **60** units from the party and a
   coin **50** units beyond it, the party backed off to **110** units and left
   the coin uncollected (0 coins, 1 pickup left).
-- A mixed party (Lv1–Lv10 demo) was rendered to check the grey→green→gold
+- A mixed party (various-level demo) was rendered to check the grey→green→gold
   level ramp, the 5/5 party cap, the party-card cooldowns, the coin/boost
   pickups, the top-left RUN BOOSTS panel and the rare Lv5 capsule result.
 - **XP & star-tier progression (current build):**
-  - `CAFighter.xp_required()` is 12 / 18 / 24 / ... / 60 for levels 1–9 and 0
-    at the level-10 cap;
-  - granting 12 XP took a Lv1 Warrior to Lv2 (max HP 150 → 192); 18 more took
-    it to Lv3 and unlocked its second skill;
+  - `CAFighter.xp_required()` is 30 / 36 / 43 / 52 / ... / 799 for levels 1–19
+    and 0 at the level-20 cap;
+  - granting 30 XP took a Lv1 Warrior to Lv2 (max HP 150 → 192); its next
+    requirement is 36 XP;
+  - a Lv20 Warrior has 592.85 HP, 45.79 damage, 0.3241 s attack interval,
+    154.7 range, 33.5% crit and 218.24 move (Lv1: 150 HP, 11 damage, 0.72 s,
+    130 range, 5% crit, 124 move);
   - `_grant_kill_xp()` gave all living party members 1 XP;
   - merging two inventory Warrior/Human characters at Lv3 (XP 4) and Lv5
     (XP 8) — same star tier — showed the confirmation (two consumed cards plus
