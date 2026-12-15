@@ -62,7 +62,10 @@ in CI instead, replace the artifact step with a Godot setup + export step.
    banked. Buy/open the capsule, add characters to the **party**, merge
    duplicates into higher **star tiers**, then **START RUN**. Characters gain
    levels through XP while fielded. The **skill tree** is the coin sink for
-   extra party slots and permanent upgrades.
+   extra party slots and permanent upgrades: it is an invisible 11 × 11 grid
+   where only the centre node is available at first. The panel sizes itself
+   around the revealed nodes, shows the next hidden ring as inert `?` cells,
+   and buying a node reveals the upgrades next to it.
 2. **RUNNING** — the flock roams and fights on its own. Capsules stay on sale
    (single or **10×**), but mid-run pulls go to the **inventory** — adding to
    the party is prep-only. Enemies drop coins and rare run boosts; the flock
@@ -78,7 +81,7 @@ in CI instead, replace the artifact step with a Godot setup + export step.
    **unfielded inventory** remains. A wipe is the only way to lose fielded
    characters; extraction is the safe exit.
 4. **Next run** starts at **level 1** again. Coins, unfielded roster, skill-tree
-   levels and the **best-level progression / money multiplier** persist.
+   upgrades and the **best-level progression / money multiplier** persist.
 
 > There is no auto-buy and no auto-merge. The only automation is **Quick buy**.
 
@@ -118,7 +121,7 @@ party gets **1 XP for every enemy the party kills**, before the party-size
 modifier. **Each party member reduces XP gain by 10%**, so 1 hero earns 90%,
 2 earn 80%, 3 earn 70%, 4 earn 60% and a full party of 5 earns **50%**. XP is
 fractional and displayed to one decimal when needed; the party panel header
-shows the current **XP %**. The next level costs
+shows the current **XP gain %**. The next level costs
 `round(29 × 1.2 ^ (level − 1))` XP (29, 35, 42, 50, ...). A solo Lv1 hero
 reaches Lv2 after about 33 kills (one level-1 clear has 29 enemies); a 5-hero
 party earns 50% and needs about 58 kills. Levels raise HP, damage, attack
@@ -141,12 +144,18 @@ entitlement is forfeited rather than banked, and any paid single purchase or
 **BUY 10** also consumes it. **BUY 10** queues ten capsules in the machine;
 **OPEN 10 CAPSULES** shows what came out in a **best-first list** and adds them
 all to the inventory. The single capsule keeps its detail card with Add to party
-/ Send to inventory.
+/ Move to inventory.
+
+When coins are short, the capsule panel's price line replaces `Next 20` with the
+next shortfall — for example `Need 8 more coins for a capsule.` or
+`Need 175 more coins for 10 capsules.` — and the matching BUY button tooltip
+uses the same wording. `First free` is shown while the free capsule is active.
 
 The **Quick buy** toggle in the top bar skips the ready/reward pages: a purchase
 opens immediately, its pulls go to the inventory, and a small **rewards popup**
 appears in the arena's bottom-right corner for a few seconds (sorted
-best-first). Turn it off for the full reveal.
+best-first). Turn it off for the full reveal. The top-bar toggle reads
+**Quick buy: On / Off** so its state is visible without hovering.
 
 | Role | Glyph | Style |
 | --- | --- | --- |
@@ -213,7 +222,7 @@ Level 1 skills are always available. At level 3 the second skill is added on top
 | Volley Command | Ranger 3 | All allies double attack speed for 5 s | 15 s |
 
 Team buffs never stack: a second Rage/Volley only refreshes the duration.
-Each **party card shows both ability cooldowns** as a READY/seconds label plus a
+Each **party card shows both ability cooldowns** as a Ready/seconds label plus a
 progress bar, so availability is visible without opening the detail panel.
 
 ## Party & merging
@@ -242,19 +251,26 @@ progress bar, so availability is visible without opening the detail panel.
 
 ## Party / inventory
 
-- Party cards show role, race, level, star tier, live HP, an XP bar and both
-  **ability cooldowns** (label + progress bar). Click one for stats, skills and
-  cooldowns.
-- **Click a party card** to move that character to the inventory; **click an
-  inventory row** to add it to the party — a single click, PREP only. With the
-  party full the inventory click is refused.
-- The detail panel keeps **To inventory / To party** buttons and a manual
-  **Merge** (with the same confirmation).
+- Party cards show role, race, level, star tier, labelled HP and XP rows and both
+  **ability cooldowns** (name + Ready/seconds + progress bar); before level 3 the
+  second row reads **Unlocks at Lv 3**. Click a card to select it for stats,
+  skills and cooldowns.
+- **Clicks select; buttons change the roster.** Click a party card or inventory
+  row to inspect it in the detail panel, then use **Add to party** or **Move to
+  inventory**. Roster changes are PREP-only; with the party full the Add button
+  is disabled and reads **Party full**.
+- **Blocked actions say why.** A disabled **Merge** reads **No match** (or
+  **Max stars** at tier 3) and a disabled **Add to party** reads **Party full**;
+  the matching tooltip gives the full reason. Empty party slots are inert and
+  read **Empty slot**.
+- The detail panel keeps **Add to party / Move to inventory** buttons and a
+  manual **Merge** (with the same confirmation).
 - **Merge all** (top bar) previews every matching pair as a confirmation step;
   PREP only.
 - **Buying, opening and the 10× bulk open** work in **PREP and RUNNING**;
   mid-run pulls go to the inventory. **Add to party** (capsule result) and the
-  inventory **Party** action are **PREP-only**, as are bench and manual merge.
+  inventory **Add to party** action are **PREP-only**, as are Move to inventory
+  and manual merge. Those buttons are hidden during a run.
 
 ## Enemies, coins & run boosts
 
@@ -320,10 +336,10 @@ progress bar, so availability is visible without opening the detail panel.
   overlay appears. The **unfielded inventory is untouched**.
 - **Continue to prep** returns to the base; buy/open capsules, fill a new party
   from the survivors and any new pulls, then **START RUN** starts again at
-  level 1 while keeping the money multiplier and skill-tree levels.
-- The **party limit is 1 + the Party size skill-tree level (max 5)**. Capsules
-  and the 10× bulk open are usable during a run (new characters go to the
-  inventory); adding to the party, bench and manual merge are prep-only.
+  level 1 while keeping the money multiplier and skill-tree upgrades.
+- The **party limit is 1 + the number of owned Party size upgrades (max 5)**.
+  Capsules and the 10× bulk open are usable during a run (new characters go to
+  the inventory); adding to the party, bench and manual merge are prep-only.
 - If the wipe leaves **no unfielded survivors**, the next prep offers the free
   capsule again only while coins are below 20; if you can afford one, no free
   capsule is granted. If any inventory spares remain, the normal price applies.
@@ -335,29 +351,101 @@ progress bar, so availability is visible without opening the detail panel.
 
 ## Skill tree (coin sink)
 
-Open **Skill tree** in the top bar during PREP. Upgrades are permanent for the
-session and bought with coins; **Settings → Clear current progress** clears them.
+The skill tree is a fixed **11 × 11 grid** of **28 upgrade nodes** that is
+mostly invisible. Only the **centre** node (**Party size I**, 50 coins) is
+available at first. Buying a node permanently **reveals** the nodes on its four
+orthogonally adjacent cells, and revealed nodes stay visible forever, so the
+tree is discovered by buying. Empty cells are never drawn. Valid cells one step
+beyond the revealed frontier are drawn as non-interactive `?` cells, and the
+grid area and modal size themselves around what is shown: compact at first,
+growing to the full **594 × 594** grid (panel **882 × 748**) for the complete
+tree. The hint reads `Buy the centre upgrade to reveal its neighbours.` until
+the centre is owned, then `Select an upgrade to inspect it.`; both add
+`? = not revealed yet.` The layout, effects and costs live in
+`CAConfig.SKILL_GRID`; the whole tree costs **9,110 coins**.
 
-| Node | Levels | Effect | Costs |
-| --- | --- | --- | --- |
-| Party size | 4 | +1 party slot per level (party starts at 1, max 5) | 50 / 120 / 250 / 500 |
-| Coin value | 5 | +10% coin value per level | 40 / 80 / 160 / 320 / 640 |
-| Move speed | 5 | +6% party move speed per level | 40 / 80 / 160 / 320 / 640 |
-| Attack speed | 5 | +6% party attack speed per level | 40 / 80 / 160 / 320 / 640 |
-| Pickup range | 5 | +15% coin/boost pickup range per level | 30 / 60 / 120 / 240 / 480 |
-| Elven tempo | 1 | With 3+ elves in the party: +50% attack speed | 150 |
-| Orcish fury | 1 | With 3+ orcs in the party: double all damage | 150 |
-| Human stride | 1 | With 3+ humans in the party: +50% move speed | 150 |
-| Dwarven resilience | 1 | With 3+ dwarves in the party: regenerate 2% HP/s | 150 |
+Costs rise with depth: level-4 nodes cost **1.5×** and level-5 nodes **2×**
+their original price, so the deep nodes stay a goal through the late levels.
+The move line is discounted (30 / 60 / 120 / 360 / 960) because it only buys
+quality of life. The four race conditionals have individual prices — Orcish
+fury 300, Dwarven resilience 250, Elven tempo 150, Human stride 100.
 
-- The four **conditional** skills must be bought first; they then activate only
-  while the party contains at least **3** of that race. The tree row marks them
-  **ACTIVE** when the condition is met.
+Open **Skill tree** in the top bar during PREP or mid-run. Upgrades are permanent
+for the session and bought with coins; **Settings → Clear current progress**
+clears them.
+
+| Effect line | Grid | Levels | Effect | Costs |
+| --- | --- | --- | --- | --- |
+| Party size | P1–P4 | 4 | +1 party slot per level (party starts at 1, max 5) | 50 / 120 / 250 / 750 |
+| Coin value | C1–C5 | 5 | +10% coin value per level | 40 / 80 / 160 / 480 / 1,280 |
+| Move speed | M1–M5 | 5 | +6% party move speed per level | 30 / 60 / 120 / 360 / 960 |
+| Attack speed | A1–A5 | 5 | +6% party attack speed per level | 40 / 80 / 160 / 480 / 1,280 |
+| Pickup range | K1–K5 | 5 | +15% coin/boost pickup range per level | 30 / 60 / 120 / 360 / 960 |
+| Elven tempo | El | 1 | With 3+ elves in the party: +50% attack speed | 150 |
+| Orcish fury | Or | 1 | With 3+ orcs in the party: double all damage | 300 |
+| Human stride | Hu | 1 | With 3+ humans in the party: +50% move speed | 100 |
+| Dwarven resilience | Dw | 1 | With 3+ dwarves in the party: regenerate 2% HP/s | 250 |
+
+Grid layout — cells are `(col, row)`, row 0 at the top, centre at `(5, 5)`:
+
+```
+row 0 :  .  .  .  .  . A4 A5  .  .  .  .
+row 1 :  .  .  .  .  . A3  .  .  .  .  .
+row 2 :  .  .  .  .  . A2  .  .  .  .  .
+row 3 :  .  .  .  . P4 A1 Or  .  .  .  .
+row 4 :  .  .  .  . P3 P2 El  .  .  .  .
+row 5 : K5 K4 K3 K2 K1 P1 C1 C2 C3 C4 C5
+row 6 :  .  .  .  . Hu M1 Dw  .  .  .  .
+row 7 :  .  .  .  .  . M2  .  .  .  .  .
+row 8 :  .  .  .  .  . M3  .  .  .  .  .
+row 9 :  .  .  .  .  . M4  .  .  .  .  .
+row10 :  .  .  .  .  . M5  .  .  .  .  .
+```
+
+`P1`–`P4` party, `A1`–`A5` attack, `C1`–`C5` coin, `M1`–`M5` move, `K1`–`K5`
+pickup, `El`/`Or`/`Hu`/`Dw` the four race conditionals; `.` is an empty cell
+that is never drawn.
+
+- A node can be **selected** (to read it) even when the order rule locks it or
+  you cannot afford it; only the **BUY** button in the detail panel spends
+  coins. The detail panel shows the effect, its level (`Lv 3 of 5`), the cost
+  and any blocking reason; BUY is disabled while its prerequisite is missing,
+  coins are short, or the rosterless guard applies. Once owned, the BUY button
+  is replaced by a single **OWNED** status line, and the node label reads
+  **OWNED** (or **ACTIVE** for a live conditional) instead of its cost. Node
+  labels keep their full effect colour in every state; blocked nodes use an
+  amber-tinted border instead of dimmed text.
+- **Keyboard focus:** node buttons accept keyboard focus. Opening the tree
+  focuses the selected node, and selecting a node restyles the grid in place
+  rather than rebuilding it, so focus stays on the node just chosen.
+- **Order rule:** a node above **level 1** in an effect line can only be bought
+  after the previous level of that same line is owned. A revealed node that is
+  still locked can be selected and read, but its detail line and BUY tooltip
+  name the missing prerequisite (for example, `party_3` needs Party size Lv 2).
+- **Rosterless guard:** when the party and inventory are both empty and there
+  is no ready capsule, no pending capsule result, and no free capsule
+  available, an upgrade purchase is blocked if it would leave fewer than
+  **20 coins** (one capsule price). This keeps a capsule affordable; the detail
+  line and BUY tooltip explain the block. A capsule in stock, a pending result
+  or an available free capsule bypasses the guard.
+- The four **conditional** skills are bought like any other node; they then
+  activate only while the party contains at least **3** of that race. Their
+  grid label reads **ACTIVE** while the condition is met, and the detail panel
+  shows the live state, e.g. `ACTIVE — 3 of 3 orcs fielded` or
+  `Not active — 1 of 3 orcs fielded`.
 - Conditionals stack with the flat upgrades (e.g. Human stride multiplies the
-  Move speed node).
+  Move speed line).
 - The tree can be opened **at any time, including mid-run**; purchases apply
-  immediately while the run continues behind the overlay.
-  **Settings → Clear current progress** clears it.
+  immediately while the run continues behind the overlay. Owned nodes are
+  saved (see below), and **Settings → Clear current progress** clears them.
+- **Overlays never pause the game.** While a run is live, the Skill Tree,
+  single capsule result and 10× results show a gold **● RUNNING** line and the
+  fight keeps advancing behind them. Only the Level Complete prompt (Regular
+  Run) waits for the party to be extracted or kept going.
+- **Esc**, or clicking outside an overlay, closes the **Skill Tree**, **10×
+  results**, **Start Run** chooser and **Merge** confirmation. The single
+  capsule result, Level Complete and Run Over still need an explicit button
+  choice; Esc does nothing there. The close/cancel buttons show the Esc prompt.
 
 ## Saving & settings
 
@@ -373,11 +461,12 @@ session and bought with coins; **Settings → Clear current progress** clears th
   progress will not persist.”**
 - Saved state includes coins (including coins still flying to the counter),
   best level + best wave / money multiplier, capsule purchases and stock, a
-  pending capsule result, the free-capsule flag, Quick buy, skill-tree levels,
-  every party and inventory character, and an active run: level, hidden wave
-  clock, spawn-window countdown, pickup-timer state, time, kills, spawn timer,
-  live enemies, ground pickups, run boosts, Rage/Volley timers, the level
-  prompt and the chosen run mode (Regular / Run to the Death).
+  pending capsule result, the free-capsule flag, Quick buy, the **owned
+  skill-tree nodes**, every party and inventory character, and an active run:
+  level, hidden wave clock, spawn-window countdown, pickup-timer state, time,
+  kills, spawn timer, live enemies, ground pickups, run boosts, Rage/Volley
+  timers, the level prompt and the chosen run mode (Regular / Run to the
+  Death).
 - Loading an active run resumes it at the same level, hidden wave clock, spawn
   countdown and pickup-timer state with the party's HP, position and ability
   timers, plus the saved enemies and ground pickups. Projectiles and visual
@@ -388,10 +477,13 @@ session and bought with coins; **Settings → Clear current progress** clears th
   stat changes recalculate automatically. Unknown roles/races fall back to the
   first configured one instead of dropping the character; levels, XP and stars
   clamp to current caps; if the party cap shrinks, extra party members move to
-  the inventory; unknown skill-tree nodes are ignored. The file carries
-  `format`/`version` fields and a migration hook in `CASaveData.migrate()`.
-  When changing the schema, bump `CASaveData.VERSION` and add a migration
-  instead of deleting old progress.
+  the inventory; unknown skill-tree node ids are ignored and no effect line is
+  loaded above its max level. The file carries `format`/`version` fields and a
+  migration hook in `CASaveData.migrate()`. The schema is **version 4**: the
+  tree is saved as the owned node ids in `meta.tree_owned` (revealed nodes are
+  derived on load), and older saves migrate their per-effect `tree_levels`
+  counts into owned node ids. When changing the schema, bump
+  `CASaveData.VERSION` and add a migration instead of deleting old progress.
 - **Settings → Clear current progress** asks for confirmation, resets the
   session (coins, roster, skill tree, best level, capsule purchases, Quick buy)
   and replaces the save with a fresh one.
@@ -415,9 +507,9 @@ knockback), enemy scaling/types, money multiplier, caps.
   each role's `rank` sets its line.
 - **Capsule drops:** edit `CAConfig.CAPSULE.level_rates` (the 70/25/4/0.95/0.05
   table), `base_price` (the flat 20-coin single price) and `bulk_count` (10;
-  BUY 10 is `base_price × bulk_count`). The **party limit** is `1 + party
-  skill-tree level`, capped by `MAX_FIELD` (5); `CAConfig.TEAM.max_field` is
-  that max.
+  BUY 10 is `base_price × bulk_count`). The **party limit** is `1 + owned
+  Party size upgrades`, capped by `MAX_FIELD` (5); `CAConfig.TEAM.max_field`
+  is that max.
 - **XP & stars:** edit `CAConfig.XP` (`per_kill`, `base_required`, `growth`),
   `CAConfig.XP.per_member_reduction` (0.10 per party member),
   `CAConfig.XP.min_gain_mult` (0.5 floor), `CAConfig.LEVEL.max` (20) and
@@ -433,9 +525,22 @@ knockback), enemy scaling/types, money multiplier, caps.
   `_tick_run()`, `_update_level_clear()`, `_complete_level()`,
   `_open_level_prompt()`, `_on_extract_party()`, `_on_keep_going()` and
   `_clear_run_progress()`.
-- **Skill tree:** edit `CAConfig.SKILL_TREE` (labels, descriptions, max levels,
-  per-level costs). `main.gd` has `_party_limit()` / `_tree_*_mult()` for the
-  effects and `_refresh_tree()` / `_buy_tree_node()` for the UI.
+- **Skill tree:** `CAConfig.SKILL_EFFECTS` has one entry per effect line
+  (`label`, `short` grid label, `desc`, `max_level`), and
+  `CAConfig.SKILL_GRID` holds the grid size, the centre cell and every node
+  (`effect`, `level`, `cost`, `cell`). To add or move a node, add/edit its
+  entry there: `cell` must be a unique grid cell inside `width × height`, and
+  each effect's `level`s must run 1..max_level. Every node must also be
+  reachable from the centre through orthogonally adjacent node cells. The node
+  on the centre cell is the entry node and the only one revealed at first;
+  buying any node reveals its four orthogonal neighbours.
+  `CAConfig.validate_skill_grid()` checks those rules (including reachability)
+  and `CAConfig.nodes_for_effect()` returns an effect's nodes ordered by
+  level. `main.gd` has `_tree_level()` / `_party_limit()` / `_tree_*_mult()`
+  for the effects, `_tree_node_revealed()` / `_tree_revealed_ids()` for the
+  reveal rule, `_tree_buy_block_reason()` for the order, cost and rosterless
+  gates, `_refresh_tree()` / `_buy_tree_node()` for the UI, and
+  `_sanitize_tree_owned()` for tolerant loading.
 - **Movement speed:** the 2× base is `CAConfig.GLOBAL.move_mult`; the tree Move
   speed node and the Humans conditional multiply it.
 - **Coins:** every enemy's base drop is fixed at 1 (`_spawn_enemy`); the money
@@ -496,6 +601,66 @@ knockback), enemy scaling/types, money multiplier, caps.
 ## Validation
 
 - Headless `godot --headless --path . --quit` loads with no script errors.
+- **Invisible-grid skill tree (current build, headless):**
+  - `CAConfig.SKILL_GRID` holds 28 nodes in 9 effect lines, total cost
+    **9,110**; `CAConfig.validate_skill_grid()` reports no problems, every
+    effect's nodes are contiguous levels 1..max_level, and all 28 nodes are
+    orthogonally reachable from the centre. A deliberately disconnected copy
+    of the grid is rejected with an `unreachable from the centre` problem.
+  - a fresh tree revealed only `party_1`; buying it (10,000 → 9,950 coins)
+    revealed `coin_1`, `move_1`, `party_2` and `pickup_1` and raised the party
+    limit to 2;
+  - buying `party_2` raised the limit to 3 and revealed `attack_1`, `elves`,
+    `party_3`; buying `elves` revealed `orcs`; `coin_1` revealed `dwarves` and
+    `pickup_1` revealed `humans`;
+  - with all four conditionals owned, 3-elf / 3-orc / 3-human / 3-dwarf parties
+    made the matching conditional active (attack ×1.5, damage ×2.0, move ×1.5);
+    2 of a race left it inactive;
+  - buying an owned node, an unrevealed node, an unknown id or an unaffordable
+    node changed nothing (the last flashed `Not enough coins.`); exactly enough
+    coins bought the node;
+  - order rule: `party_1` → `pickup_1` revealed `party_3`, but buying `party_3`
+    before `party_2` was refused with `Requires Party size Lv 2 first.` and
+    left coins unchanged; the locked node stayed selectable, and its detail
+    line and BUY tooltip named the prerequisite. Sequential `party_1` →
+    `party_2` → `party_3` → `party_4` purchases were allowed;
+  - rosterless guard: after a no-roster wipe at 60 coins, the 50-coin centre
+    was blocked with the guard message and coins stayed at 60; buying and
+    opening a 20-coin capsule added a character and restored progress. Ready
+    stock, a pending result, a fielded character or an inventory spare
+    bypassed the guard; leaving exactly 20 coins was allowed;
+  - an order-aware loop bought all **28** nodes for **9,110** coins, ended with
+    nothing revealed-unowned, a party limit of 5 and every effect at its max
+    level;
+  - reveal recursion: `pickup_1` revealed exactly `humans`, `party_3`,
+    `pickup_2`; `party_2` → `attack_1`, `elves`; `attack_1` → `attack_2`,
+    `orcs`, `party_4`; `attack_2` → `attack_3` only; previously revealed nodes
+    stayed revealed;
+  - save migration: a v3 save with `tree_levels {"party": 2, "coin": 5,
+    "orcs": 1}` became version 4 with `tree_owned` = `party_1`, `party_2`,
+    `coin_1`–`coin_5`, `orcs` and no `tree_levels`; over-cap and unknown effect
+    counts were clamped/ignored; a missing `tree_owned` sanitized to an empty
+    tree; `_sanitize_tree_owned()` dropped unknown ids, duplicates and
+    non-string entries and kept no effect above its max level;
+  - UI smoke (headless + windowed, 1280×900): a fresh open auto-selected the
+    centre, built 1 node button plus 4 non-interactive `?` frontier cells,
+    measured **162×162** for the grid and **450×316** for the panel; buying the
+    centre (1,000 → 950) built 5 node buttons plus 8 ghost cells, grew the grid
+    to **270×270**, showed the owned node as `OWNED` with no BUY button, and
+    focused the node again; the complete tree measured **594×594** for the grid
+    and **882×748** for the panel. Node labels stayed at full effect colour at
+    0 coins; BUY disabled at 10 coins for a 40-coin node while node buttons
+    stayed enabled; a node selected by keyboard kept focus; `_update_ui`
+    refreshed coins, blocked actions and the conditional state live with and
+    without a selection; opening the tree and buying during RUNNING kept the
+    state RUNNING and never paused the SceneTree.
+  - v4 save round-trip restored the owned nodes, party limit, fielded character
+    and post-purchase coins; the v3 `tree_levels` migration still grants the
+    first N nodes of each effect, so migrated prefixes satisfy the order rule.
+- **Arena hint and copy fixes (current build, headless):** the empty-prep arena
+  hint points to **OPEN** instead of **BUY** when a capsule is in stock; the
+  COIN MULT tooltip names the hidden best wave; the reset dialog and
+  level-complete copy say **skill-tree upgrades**.
 - **Free capsule & flat price (current build, headless):** a fresh game started
   at `coins=0` with the entitlement armed and the single price 0; buying
   consumed it (`bought=1`, next price 20, BUY 10 200). At 19 coins it was still
@@ -506,7 +671,7 @@ knockback), enemy scaling/types, money multiplier, caps.
   19 coins but not at 20+; an inventory spare blocked it. Coin income that
   reached 21 also cleared it, and loading a save with `free_capsule_ready=true`
   at 20 coins cleared it instead of banking it. Save/load still worked
-  (`CASaveData.VERSION` remains 3).
+  (the save schema is now version 4 — see the skill-tree block above).
 - A scripted run confirmed:
   - **BUY 10** spent 200 coins and set 10 capsules **ready** (bought 10,
     inventory still 0); a second buy was ignored; **OPEN 10 CAPSULES** added all
@@ -519,16 +684,16 @@ knockback), enemy scaling/types, money multiplier, caps.
   - capsule level rolls over **200,000** samples landed at **70.1 / 24.9 / 4.0 /
     0.94 / 0.055 %**, matching 70/25/4/0.95/0.05;
   - buying/opening a capsule **during the run** put the pull in the inventory
-    (Add to party / Party are prep-only);
+    (Add to party is prep-only);
   - a spawned coin paid **+25** after its flight to the counter and a spawned
     boost added **DMG +10%** to `run_buffs`;
   - a forced wipe dropped the party to 0, set **GAME OVER**, kept the 6
     unfielded inventory characters, and cleared the run boosts; **Continue**
     returned to prep.
 - New-systems test:
-  - the **party limit** started at **1**; clicking an inventory row added the
-    character, clicking its party card moved it back, and a second add was
-    refused at cap 1;
+  - the **party limit** started at **1**; clicking an inventory row selected the
+    character, **Add to party** added it, clicking its party card selected it,
+    **Move to inventory** returned it, and a second add was refused at cap 1;
   - buying **Party size** once raised the cap to **2** (coins 9950);
   - conditionals with the tree bought: **3 elves** (+Elven tempo) → attack ×1.5;
     **3 orcs** (+Orcish fury) → damage ×2.0; **3 humans** (+Human stride) → move
@@ -547,8 +712,8 @@ knockback), enemy scaling/types, money multiplier, caps.
     avoidance) with a short-range **slash** projectile; an enemy at 120 lost
     **11 HP** to it, and a close enemy at 60 still triggered a shot while the
     warrior backed off;
-  - the **skill tree** rendered all 9 rows; purchases now work **during a run**
-    and apply immediately.
+  - the **skill tree** rendered all 9 rows (the pre-grid list build); purchases
+    now work **during a run** and apply immediately.
 - The camera tracked the living flock centroid (`(1182.8, 1081.9)` vs
   `(1182.4, 1087.8)`, ~6 units) while the boids roamed the 2400 × 1600 map.
 - A 20 s movement test with a coin 60 units away and a boost 170 units away

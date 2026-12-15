@@ -31,7 +31,7 @@ func _gui_input(event: InputEvent) -> void:
 	var world := (mouse_event.position - _origin) / _scale
 	var world_rect := Rect2(Vector2.ZERO, Vector2(float(CAConfig.WORLD["width"]), float(CAConfig.WORLD["height"])))
 	if world_rect.has_point(world) and game != null:
-		game.on_arena_click(world)
+		game._on_arena_click(world)
 	accept_event()
 
 
@@ -297,4 +297,19 @@ func _draw_overlay_hints() -> void:
 		draw_rect(panel_rect, Color(0.04, 0.06, 0.11, 0.9))
 		draw_rect(panel_rect, Color(0.2, 0.25, 0.37, 0.8), false, 1.0)
 		CAUi.draw_text_center(self, size * 0.5 + Vector2(0.0, -14.0), "ADD A CHARACTER TO THE PARTY" if has_inventory else "OPEN YOUR CAPSULES", 18, CAUi.TEXT)
-		CAUi.draw_text_center(self, size * 0.5 + Vector2(0.0, 14.0), "Use an inventory Party button, then Start Run." if has_inventory else "Open the machine, add a character, then Start Run.", 12, CAUi.MUTED)
+		CAUi.draw_text_center(self, size * 0.5 + Vector2(0.0, 14.0), _empty_state_hint(), 12, CAUi.MUTED)
+
+
+## Sub-hint for the empty-prep overlay. Kept out of drawing so it is testable
+## and ready capsule stock is handled in one place.
+func _empty_state_hint() -> String:
+	if game == null:
+		return ""
+	if game._inv_total() > 0:
+		return "Use Add to party on an inventory row, then Start Run."
+	if game.capsule_stock > 0:
+		var many: bool = int(game.capsule_stock) > 1
+		return "Open the ready capsule%s above, then add the character%s to your party." % ["" if not many else "s", "" if not many else "s"]
+	if not game._free_capsule_active():
+		return "Buy a capsule above, open it, then add the character to your party."
+	return "Click FREE CAPSULE above, then add the character to your party."

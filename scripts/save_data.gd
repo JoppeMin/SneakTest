@@ -9,7 +9,7 @@ extends RefCounted
 ## never derived stats, so stat/balance changes recalculate automatically.
 
 const FORMAT := "capsule_arena"
-const VERSION := 3
+const VERSION := 4
 const SAVE_PATH := "user://capsule_arena_save.json"
 const AUTOSAVE_SECONDS := 5.0
 
@@ -78,6 +78,26 @@ static func migrate(data: Dictionary) -> Dictionary:
 		if typeof(state_v3) == TYPE_DICTIONARY and not state_v3.has("run_to_death"):
 			state_v3["run_to_death"] = false
 		version = 3
+	if version < 4:
+		# v3 stored one level count per skill-tree effect (tree_levels). v4
+		# stores the ids of the owned grid nodes (tree_owned); grant the first
+		# N nodes of each effect, ordered by level.
+		var meta_v4 = data.get("meta", null)
+		if typeof(meta_v4) == TYPE_DICTIONARY:
+			if not meta_v4.has("tree_owned"):
+				var owned: Array = []
+				var old_levels = meta_v4.get("tree_levels", null)
+				if typeof(old_levels) == TYPE_DICTIONARY:
+					for effect in CAConfig.SKILL_EFFECTS.keys():
+						var want := int(old_levels.get(String(effect), 0))
+						if want <= 0:
+							continue
+						var ids := CAConfig.nodes_for_effect(String(effect))
+						for i in range(mini(want, ids.size())):
+							owned.append(String(ids[i]))
+				meta_v4["tree_owned"] = owned
+			meta_v4.erase("tree_levels")
+		version = 4
 	if version < 1:
 		version = 1
 	data["version"] = version

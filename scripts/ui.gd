@@ -128,6 +128,40 @@ static func draw_text_left(canvas: CanvasItem, position: Vector2, text: String, 
 	canvas.draw_string(font, Vector2(position.x, baseline), text, HORIZONTAL_ALIGNMENT_LEFT, -1, font_size, color)
 
 
+static func draw_text_right(canvas: CanvasItem, right_position: Vector2, text: String, font_size: int, color: Color) -> void:
+	var font := ThemeDB.fallback_font
+	if font == null:
+		return
+	var width := font.get_string_size(text, HORIZONTAL_ALIGNMENT_LEFT, -1, font_size).x
+	var baseline := right_position.y + font.get_ascent(font_size)
+	canvas.draw_string(font, Vector2(right_position.x - width, baseline), text, HORIZONTAL_ALIGNMENT_LEFT, -1, font_size, color)
+
+
+static func text_width(text: String, font_size: int) -> float:
+	var font := ThemeDB.fallback_font
+	if font == null:
+		return 0.0
+	return font.get_string_size(text, HORIZONTAL_ALIGNMENT_LEFT, -1, font_size).x
+
+
+## Clips a single line to max_width, adding an ellipsis only when needed.
+static func fit_text(text: String, font_size: int, max_width: float) -> String:
+	var font := ThemeDB.fallback_font
+	if font == null or max_width <= 0.0:
+		return text
+	if text_width(text, font_size) <= max_width:
+		return text
+	var ellipsis := "…"
+	var trimmed := text
+	while trimmed.length() > 1 and text_width(trimmed + ellipsis, font_size) > max_width:
+		trimmed = trimmed.left(trimmed.length() - 1)
+	return trimmed.strip_edges() + ellipsis
+
+
+static func draw_text_fit_left(canvas: CanvasItem, position: Vector2, text: String, font_size: int, color: Color, max_width: float) -> void:
+	draw_text_left(canvas, position, fit_text(text, font_size, max_width), font_size, color)
+
+
 static func draw_avatar(canvas: CanvasItem, center: Vector2, radius: float, role: String, race: String, level: int) -> void:
 	var role_col := role_color(role)
 	var race_col := race_color(race)

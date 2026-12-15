@@ -10,6 +10,8 @@ extends Control
 enum State { PREP, RUNNING, GAMEOVER }
 
 const MAX_FIELD := 5
+const TREE_CELL := 54
+const TREE_DIRS := [Vector2i(1, 0), Vector2i(-1, 0), Vector2i(0, 1), Vector2i(0, -1)]
 
 # --- run / meta state -------------------------------------------------------
 var state: State = State.PREP
@@ -41,7 +43,10 @@ var flock_goal_timer := 0.0
 var last_party_center := Vector2.ZERO
 
 var quick_buy := false
-var tree_levels := {}
+## Owned skill-tree nodes: node id -> true. Revealed nodes are derived from
+## these (the centre plus the four orthogonal neighbours of every owned node).
+var tree_owned := {}
+var tree_selected := ""
 var time := 0.0
 var wave := 0
 var wave_clock := 0.0
@@ -114,6 +119,7 @@ var lbl_kills: Label
 var lbl_team: Label
 var lbl_money: Label
 var lbl_best: Label
+var stat_boxes := {}
 var lbl_phase: Label
 var lbl_status: Label
 var lbl_field_count: Label
@@ -126,7 +132,16 @@ var btn_tree: Button
 var btn_settings: MenuButton
 var tree_overlay: Control
 var tree_coins: Label
-var tree_list: VBoxContainer
+var tree_grid_area: Control
+var tree_node_buttons := {}
+var tree_detail_title: Label
+var tree_detail_desc: Label
+var tree_detail_status: Label
+var tree_buy: Button
+var tree_close: Button
+var tree_feedback: Label
+var tree_live_label: Label
+var tree_hint: Label
 var level_overlay: Control
 var level_title: Label
 var level_body: Label
@@ -139,9 +154,12 @@ var result_avatar: CAAvatar
 var result_name: Label
 var result_race: Label
 var result_skill: Label
+var result_live_label: Label
 var btn_result_add: Button
+var btn_result_inventory: Button
 var bulk_overlay: Control
 var bulk_subtitle: Label
+var bulk_live_label: Label
 var bulk_list: VBoxContainer
 var new_game_dialog: ConfirmationDialog
 var merge_overlay: Control
@@ -187,6 +205,45 @@ func _notification(what: int) -> void:
 			_save_progress()
 
 
+## Esc dismisses only overlays that have a safe cancel/close meaning. The run
+## is never paused for any overlay, so the simulation keeps advancing here too.
+func _unhandled_input(event: InputEvent) -> void:
+	if event is InputEventKey and event.pressed and not event.echo:
+		var key := event as InputEventKey
+		if key.keycode == KEY_ESCAPE or key.physical_keycode == KEY_ESCAPE:
+			if _dismiss_active_overlay():
+				get_viewport().set_input_as_handled()
+
+
+func _dismiss_active_overlay() -> bool:
+	if merge_overlay != null and merge_overlay.visible:
+		_on_merge_cancel()
+		return true
+	if tree_overlay != null and tree_overlay.visible:
+		_on_close_tree()
+		return true
+	if bulk_overlay != null and bulk_overlay.visible:
+		_on_bulk_continue()
+		return true
+	if run_mode_overlay != null and run_mode_overlay.visible:
+		_on_cancel_run_mode()
+		return true
+	return false
+
+
+func _on_overlay_backdrop_input(event: InputEvent, action: Callable) -> void:
+	if event is InputEventMouseButton and event.pressed and event.button_index == MOUSE_BUTTON_LEFT:
+		action.call()
+
+
+func _alive_party_count() -> int:
+	var count := 0
+	for f in field:
+		if f.alive:
+			count += 1
+	return count
+
+
 # ===========================================================================
 #  UI construction
 # ===========================================================================
@@ -205,13 +262,53 @@ func _button(text: String, callback: Callable) -> Button:
 	return button
 
 
+func _style_primary_button(button: Button) -> void:
+	button.add_theme_stylebox_override("normal", CAUi.style_panel(CAUi.ACCENT, CAUi.ACCENT, 9, 8))
+	button.add_theme_stylebox_override("hover", CAUi.style_panel(Color(0.58, 0.63, 1.0), Color(0.72, 0.76, 1.0), 9, 8))
+	button.add_theme_stylebox_override("pressed", CAUi.style_panel(Color(0.39, 0.45, 0.9), CAUi.ACCENT, 9, 8))
+	button.add_theme_color_override("font_color", Color(0.04, 0.05, 0.1))
+	button.add_theme_color_override("font_hover_color", Color(0.04, 0.05, 0.1))
+	button.add_theme_color_override("font_pressed_color", Color(0.04, 0.05, 0.1))
+
+
+func _style_danger_button(button: Button) -> void:
+	button.add_theme_stylebox_override("normal", CAUi.style_panel(Color(0.18, 0.08, 0.10), Color(0.48, 0.20, 0.24), 9, 8))
+	button.add_theme_stylebox_override("hover", CAUi.style_panel(Color(0.28, 0.10, 0.13), CAUi.RED, 9, 8))
+	button.add_theme_stylebox_override("pressed", CAUi.style_panel(Color(0.36, 0.11, 0.15), CAUi.RED, 9, 8))
+	button.add_theme_color_override("font_color", Color(1.0, 0.82, 0.82))
+	button.add_theme_color_override("font_hover_color", Color(1.0, 0.92, 0.92))
+	button.add_theme_color_override("font_pressed_color", Color(1.0, 0.92, 0.92))
+
+
+func _add_run_mode_option(parent: HBoxContainer, title: String, caption: String, caption_color: Color, danger: bool, tooltip: String, callback: Callable) -> Button:
+	var column := VBoxContainer.new()
+	column.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	column.add_theme_constant_override("separation", 6)
+	parent.add_child(column)
+	var button := _button(title, callback)
+	button.custom_minimum_size = Vector2(0, 48)
+	button.tooltip_text = tooltip
+	if danger:
+		_style_danger_button(button)
+	else:
+		_style_primary_button(button)
+	column.add_child(button)
+	var note := _label(caption, 11, caption_color)
+	note.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	note.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	column.add_child(note)
+	return button
+
+
 func _make_stat(parent: HBoxContainer, caption: String) -> Label:
 	var box := VBoxContainer.new()
 	box.add_theme_constant_override("separation", 0)
+	box.mouse_filter = Control.MOUSE_FILTER_PASS
 	box.add_child(_label(caption, 10, CAUi.MUTED))
 	var value := _label("0", 18, CAUi.TEXT)
 	box.add_child(value)
 	parent.add_child(box)
+	stat_boxes[caption] = box
 	return value
 
 
@@ -225,7 +322,7 @@ func _build_ui() -> void:
 	add_child(margin)
 
 	var root_box := VBoxContainer.new()
-	root_box.add_theme_constant_override("separation", 10)
+	root_box.add_theme_constant_override("separation", 8)
 	margin.add_child(root_box)
 
 	# ---- top bar ----------------------------------------------------------
@@ -251,24 +348,32 @@ func _build_ui() -> void:
 	lbl_level = _make_stat(stats, "LEVEL")
 	lbl_kills = _make_stat(stats, "KILLS")
 	lbl_team = _make_stat(stats, "PARTY")
-	lbl_money = _make_stat(stats, "MONEY")
+	lbl_money = _make_stat(stats, "COIN MULT")
 	lbl_best = _make_stat(stats, "BEST")
+	stat_boxes["COINS"].tooltip_text = "Coins available to spend."
+	stat_boxes["LEVEL"].tooltip_text = "Level of the current run."
+	stat_boxes["KILLS"].tooltip_text = "Enemies defeated in this run."
+	stat_boxes["PARTY"].tooltip_text = "Fielded characters / party limit."
+	stat_boxes["COIN MULT"].tooltip_text = "Multiplies every coin pickup. Rises with each new best wave (each level has 3 hidden waves)."
+	stat_boxes["BEST"].tooltip_text = "Highest level cleared so far."
 	top_h.add_child(stats)
 
 	btn_merge_all = _button("Merge all", _on_merge_all)
 	top_h.add_child(btn_merge_all)
 
 	btn_tree = _button("Skill tree", _on_skill_tree_pressed)
+	btn_tree.tooltip_text = "Spend coins on permanent upgrades."
 	top_h.add_child(btn_tree)
 
 	quick_buy_check = CheckButton.new()
-	quick_buy_check.text = "Quick buy"
 	quick_buy_check.button_pressed = quick_buy
 	quick_buy_check.toggled.connect(_on_quick_buy_toggled)
+	_update_quick_buy_label()
 	top_h.add_child(quick_buy_check)
 
 	btn_settings = MenuButton.new()
 	btn_settings.text = "Settings"
+	btn_settings.tooltip_text = "Game menu."
 	btn_settings.flat = false
 	btn_settings.add_theme_stylebox_override("normal", CAUi.style_panel(CAUi.PANEL_2, CAUi.LINE_2, 9, 8))
 	btn_settings.add_theme_stylebox_override("hover", CAUi.style_panel(Color(0.125, 0.165, 0.267), CAUi.LINE_2, 9, 8))
@@ -333,12 +438,14 @@ func _build_ui() -> void:
 
 	# ---- roster ----------------------------------------------------------
 	var roster := HBoxContainer.new()
-	roster.custom_minimum_size = Vector2(0, 212)
 	roster.add_theme_constant_override("separation", 10)
 	root_box.add_child(roster)
 
 	var field_panel := PanelContainer.new()
 	field_panel.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	# Give the five dense party cards a little more width than the inventory so
+	# their 10px labels stay readable without wrapping or truncating.
+	field_panel.size_flags_stretch_ratio = 1.08
 	roster.add_child(field_panel)
 	var field_v := VBoxContainer.new()
 	field_panel.add_child(field_v)
@@ -356,6 +463,7 @@ func _build_ui() -> void:
 
 	var inv_panel := PanelContainer.new()
 	inv_panel.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	inv_panel.size_flags_stretch_ratio = 0.92
 	roster.add_child(inv_panel)
 	var inv_v := VBoxContainer.new()
 	inv_panel.add_child(inv_v)
@@ -420,8 +528,10 @@ func _build_capsule_panel(side: VBoxContainer) -> void:
 	lbl_price = _label("Next 20", 11, CAUi.MUTED)
 	meta.add_child(lbl_price)
 
-	var hint := _label("Lv 1–5 drops: 70 / 25 / 4 / 0.95 / 0.05%. XP levels up; merge stars.", 10, CAUi.MUTED)
+	var hint := _label("Drop odds · Lv 1–5: 70 / 25 / 4 / 0.95 / 0.05%", 11, CAUi.MUTED)
 	hint.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	hint.tooltip_text = "Duplicates with the same role, race and stars can be merged for a star upgrade."
+	hint.mouse_filter = Control.MOUSE_FILTER_STOP
 	box.add_child(hint)
 
 
@@ -434,7 +544,7 @@ func _build_detail_panel(side: VBoxContainer) -> void:
 
 	box.add_child(_label("CHARACTER", 12, CAUi.MUTED))
 
-	detail_hint = _label("Select a character from the party or the inventory.", 11, CAUi.MUTED)
+	detail_hint = _label("Click a party card or inventory row to view stats.", 11, CAUi.MUTED)
 	detail_hint.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	box.add_child(detail_hint)
 
@@ -496,11 +606,12 @@ func _build_detail_panel(side: VBoxContainer) -> void:
 	var actions := HBoxContainer.new()
 	actions.add_theme_constant_override("separation", 6)
 	detail_content.add_child(actions)
-	btn_bench = _button("To inventory", _on_bench_selected)
+	btn_bench = _button("Move to inventory", _on_bench_selected)
 	btn_bench.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	actions.add_child(btn_bench)
-	btn_field = _button("To party", _on_field_selected)
+	btn_field = _button("Add to party", _on_field_selected)
 	btn_field.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_style_primary_button(btn_field)
 	btn_field.visible = false
 	actions.add_child(btn_field)
 	btn_merge = _button("Merge", _on_merge_selected)
@@ -591,9 +702,21 @@ func _build_overlays() -> void:
 	result_box.add_theme_constant_override("separation", 8)
 	result_panel.add_child(result_box)
 
-	var kicker := _label("CAPSULE OPENED", 10, CAUi.ACCENT)
+	var kicker := _label("CAPSULE OPENED", 11, CAUi.ACCENT)
 	kicker.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	result_box.add_child(kicker)
+
+	result_live_label = _label("", 10, CAUi.GOLD)
+	result_live_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	result_live_label.visible = false
+	result_live_label.tooltip_text = "The run keeps going while this panel is open."
+	result_box.add_child(result_live_label)
+
+	# The avatar's level badge is drawn above its own rect; keep it clear of the kicker.
+	var result_avatar_spacer := Control.new()
+	result_avatar_spacer.custom_minimum_size = Vector2(0.0, 14.0)
+	result_avatar_spacer.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	result_box.add_child(result_avatar_spacer)
 
 	result_avatar = CAAvatar.new()
 	result_avatar.custom_minimum_size = Vector2(84, 84)
@@ -618,10 +741,11 @@ func _build_overlays() -> void:
 	result_box.add_child(result_actions)
 	btn_result_add = _button("Add to party", _on_result_add)
 	btn_result_add.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_style_primary_button(btn_result_add)
 	result_actions.add_child(btn_result_add)
-	var bench_btn := _button("Send to inventory", _on_result_bench)
-	bench_btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	result_actions.add_child(bench_btn)
+	btn_result_inventory = _button("Move to inventory", _on_result_bench)
+	btn_result_inventory.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	result_actions.add_child(btn_result_inventory)
 
 	# bulk capsule results (10x)
 	bulk_overlay = Control.new()
@@ -634,10 +758,12 @@ func _build_overlays() -> void:
 	bulk_dim.color = Color(0.0, 0.0, 0.0, 0.72)
 	bulk_dim.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	bulk_dim.mouse_filter = Control.MOUSE_FILTER_STOP
+	bulk_dim.gui_input.connect(_on_overlay_backdrop_input.bind(_on_bulk_continue))
 	bulk_overlay.add_child(bulk_dim)
 
 	var bulk_center := CenterContainer.new()
 	bulk_center.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	bulk_center.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	bulk_overlay.add_child(bulk_center)
 
 	var bulk_panel := PanelContainer.new()
@@ -653,10 +779,16 @@ func _build_overlays() -> void:
 	bulk_subtitle = _label("", 11, CAUi.MUTED)
 	bulk_subtitle.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	bulk_box.add_child(bulk_subtitle)
+	bulk_live_label = _label("", 10, CAUi.GOLD)
+	bulk_live_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	bulk_live_label.visible = false
+	bulk_live_label.tooltip_text = "The run keeps going while this panel is open."
+	bulk_box.add_child(bulk_live_label)
 	bulk_list = VBoxContainer.new()
 	bulk_list.add_theme_constant_override("separation", 4)
 	bulk_box.add_child(bulk_list)
-	var bulk_continue := _button("CONTINUE", _on_bulk_continue)
+	var bulk_continue := _button("CONTINUE (ESC)", _on_bulk_continue)
+	bulk_continue.tooltip_text = "Close the results (Esc or click outside)."
 	bulk_continue.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	bulk_box.add_child(bulk_continue)
 
@@ -671,14 +803,15 @@ func _build_overlays() -> void:
 	tree_dim.color = Color(0.0, 0.0, 0.0, 0.78)
 	tree_dim.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	tree_dim.mouse_filter = Control.MOUSE_FILTER_STOP
+	tree_dim.gui_input.connect(_on_overlay_backdrop_input.bind(_on_close_tree))
 	tree_overlay.add_child(tree_dim)
 
 	var tree_center := CenterContainer.new()
 	tree_center.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	tree_center.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	tree_overlay.add_child(tree_center)
 
 	var tree_panel := PanelContainer.new()
-	tree_panel.custom_minimum_size = Vector2(640, 0)
 	tree_center.add_child(tree_panel)
 	var tree_box := VBoxContainer.new()
 	tree_box.add_theme_constant_override("separation", 8)
@@ -690,19 +823,57 @@ func _build_overlays() -> void:
 	var tree_title := _label("SKILL TREE", 20, CAUi.TEXT)
 	tree_title.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	tree_head.add_child(tree_title)
+	tree_live_label = _label("", 11, CAUi.GOLD)
+	tree_live_label.visible = false
+	tree_live_label.tooltip_text = "The run keeps going while this panel is open."
+	tree_head.add_child(tree_live_label)
 	tree_coins = _label("", 12, CAUi.GOLD)
 	tree_head.add_child(tree_coins)
-	var tree_hint := _label("Permanent upgrades bought with coins. Party starts at 1.", 10, CAUi.MUTED)
+	tree_hint = _label("Buy the centre upgrade to reveal its neighbours.", 11, CAUi.MUTED)
 	tree_box.add_child(tree_hint)
-	var tree_scroll := ScrollContainer.new()
-	tree_scroll.custom_minimum_size = Vector2(0, 560)
-	tree_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
-	tree_box.add_child(tree_scroll)
-	tree_list = VBoxContainer.new()
-	tree_list.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	tree_list.add_theme_constant_override("separation", 4)
-	tree_scroll.add_child(tree_list)
-	var tree_close := _button("CLOSE", _on_close_tree)
+
+	var tree_body := HBoxContainer.new()
+	tree_body.add_theme_constant_override("separation", 14)
+	tree_box.add_child(tree_body)
+
+	# Sized in _refresh_tree() around the revealed nodes. Undiscovered nodes
+	# one step past the frontier are shown as non-interactive "?" cells.
+	tree_grid_area = Control.new()
+	tree_grid_area.custom_minimum_size = Vector2(TREE_CELL * 3, TREE_CELL * 3)
+	tree_grid_area.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
+	tree_grid_area.size_flags_vertical = Control.SIZE_SHRINK_BEGIN
+	tree_body.add_child(tree_grid_area)
+
+	var tree_detail := VBoxContainer.new()
+	tree_detail.custom_minimum_size = Vector2(250, 0)
+	tree_detail.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	tree_detail.add_theme_constant_override("separation", 8)
+	tree_body.add_child(tree_detail)
+
+	tree_detail_title = _label("Select an upgrade.", 16, CAUi.MUTED)
+	tree_detail_title.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	tree_detail.add_child(tree_detail_title)
+
+	tree_detail_desc = _label("", 11, CAUi.MUTED)
+	tree_detail_desc.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	tree_detail.add_child(tree_detail_desc)
+
+	tree_detail_status = _label("", 11, CAUi.TEXT)
+	tree_detail_status.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	tree_detail.add_child(tree_detail_status)
+
+	tree_buy = _button("BUY", _on_tree_buy_pressed)
+	tree_buy.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	tree_buy.visible = false
+	tree_detail.add_child(tree_buy)
+
+	tree_feedback = _label("", 11, CAUi.ACCENT)
+	tree_feedback.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	tree_feedback.custom_minimum_size = Vector2(0, 18)
+	tree_box.add_child(tree_feedback)
+
+	tree_close = _button("CLOSE (ESC)", _on_close_tree)
+	tree_close.tooltip_text = "Close the skill tree (Esc or click outside)."
 	tree_box.add_child(tree_close)
 
 	# run level checkpoint
@@ -759,10 +930,12 @@ func _build_overlays() -> void:
 	run_mode_dim.color = Color(0.0, 0.0, 0.0, 0.78)
 	run_mode_dim.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	run_mode_dim.mouse_filter = Control.MOUSE_FILTER_STOP
+	run_mode_dim.gui_input.connect(_on_overlay_backdrop_input.bind(_on_cancel_run_mode))
 	run_mode_overlay.add_child(run_mode_dim)
 
 	var run_mode_center := CenterContainer.new()
 	run_mode_center.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	run_mode_center.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	run_mode_overlay.add_child(run_mode_center)
 
 	var run_mode_panel := PanelContainer.new()
@@ -776,23 +949,40 @@ func _build_overlays() -> void:
 	run_mode_title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	run_mode_box.add_child(run_mode_title)
 
-	var run_mode_body := _label("Choose how this run is played.\n\nREGULAR RUN — each cleared level pauses and offers EXTRACT PARTY or KEEP GOING.\nRUN TO THE DEATH — no level-complete prompts; the run keeps going through levels until the whole party dies (a wipe is permanent).", 12, CAUi.MUTED)
+	var run_mode_body := _label("Extract after a cleared level, or risk the whole party to push deeper.", 12, CAUi.MUTED)
 	run_mode_body.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	run_mode_body.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	run_mode_box.add_child(run_mode_body)
 
-	var run_mode_actions := HBoxContainer.new()
-	run_mode_actions.add_theme_constant_override("separation", 8)
-	run_mode_box.add_child(run_mode_actions)
-	var cancel_run_btn := _button("CANCEL", _on_cancel_run_mode)
-	cancel_run_btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	run_mode_actions.add_child(cancel_run_btn)
-	var regular_run_btn := _button("REGULAR RUN", _on_start_run_regular)
-	regular_run_btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	run_mode_actions.add_child(regular_run_btn)
-	var death_run_btn := _button("RUN TO THE DEATH", _on_start_run_to_death)
-	death_run_btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	run_mode_actions.add_child(death_run_btn)
+	var run_mode_columns := HBoxContainer.new()
+	run_mode_columns.add_theme_constant_override("separation", 12)
+	run_mode_box.add_child(run_mode_columns)
+	_add_run_mode_option(
+		run_mode_columns,
+		"REGULAR RUN",
+		"Extract after each cleared level, or keep going.",
+		CAUi.MUTED,
+		false,
+		"Every cleared level pauses and offers Extract Party or Keep Going.",
+		_on_start_run_regular
+	)
+	_add_run_mode_option(
+		run_mode_columns,
+		"RUN TO THE DEATH",
+		"No extraction. A wipe loses every fielded hero.",
+		CAUi.RED,
+		true,
+		"No level-complete prompts. The run continues until the whole party is wiped out.",
+		_on_start_run_to_death
+	)
+
+	var run_mode_cancel_row := HBoxContainer.new()
+	run_mode_cancel_row.alignment = BoxContainer.ALIGNMENT_CENTER
+	run_mode_box.add_child(run_mode_cancel_row)
+	var cancel_run_btn := _button("Cancel (Esc)", _on_cancel_run_mode)
+	cancel_run_btn.tooltip_text = "Return to prep without starting a run (Esc or click outside)."
+	cancel_run_btn.custom_minimum_size = Vector2(160, 0)
+	run_mode_cancel_row.add_child(cancel_run_btn)
 
 	# merge confirmation
 	merge_overlay = Control.new()
@@ -805,10 +995,12 @@ func _build_overlays() -> void:
 	merge_dim.color = Color(0.0, 0.0, 0.0, 0.78)
 	merge_dim.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	merge_dim.mouse_filter = Control.MOUSE_FILTER_STOP
+	merge_dim.gui_input.connect(_on_overlay_backdrop_input.bind(_on_merge_cancel))
 	merge_overlay.add_child(merge_dim)
 
 	var merge_center := CenterContainer.new()
 	merge_center.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	merge_center.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	merge_overlay.add_child(merge_center)
 
 	var merge_panel := PanelContainer.new()
@@ -846,7 +1038,8 @@ func _build_overlays() -> void:
 	var merge_actions := HBoxContainer.new()
 	merge_actions.add_theme_constant_override("separation", 8)
 	merge_box.add_child(merge_actions)
-	var merge_cancel := _button("CANCEL", _on_merge_cancel)
+	var merge_cancel := _button("CANCEL (ESC)", _on_merge_cancel)
+	merge_cancel.tooltip_text = "Cancel this merge (Esc or click outside)."
 	merge_cancel.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	merge_actions.add_child(merge_cancel)
 	var merge_confirm := _button("MERGE", _on_merge_confirm)
@@ -856,7 +1049,7 @@ func _build_overlays() -> void:
 	# clear-progress confirm (opened from the Settings menu)
 	new_game_dialog = ConfirmationDialog.new()
 	new_game_dialog.title = "Clear current progress"
-	new_game_dialog.dialog_text = "Clear all saved progress?\nCoins, roster, skill-tree levels, capsule purchases and the best-level multiplier will be reset."
+	new_game_dialog.dialog_text = "Clear all saved progress?\nCoins, roster, skill-tree upgrades, capsule purchases and the best-level multiplier will be reset."
 	new_game_dialog.ok_button_text = "Clear progress"
 	new_game_dialog.cancel_button_text = "Cancel"
 	new_game_dialog.confirmed.connect(_on_reset_confirmed)
@@ -1027,6 +1220,27 @@ func _capsule_available() -> bool:
 	return state == State.PREP or state == State.RUNNING
 
 
+func _coin_shortfall_text(shortfall: float, target: String) -> String:
+	var amount := int(ceil(shortfall))
+	return "Need %s more %s for %s." % [CAUi.format_num(amount), "coin" if amount == 1 else "coins", target]
+
+
+## Visible capsule hint: the next purchase the player is short of. Empty while
+## the free capsule is the next step, a capsule is ready, or both are affordable.
+func _capsule_shortfall_text() -> String:
+	if not _capsule_available() or capsule_stock > 0 or not pending.is_empty():
+		return ""
+	if _free_capsule_active():
+		return ""
+	var single_price := _capsule_price()
+	if coins < single_price:
+		return _coin_shortfall_text(single_price - coins, "a capsule")
+	var bulk_price := _capsule_price_10()
+	if coins < bulk_price:
+		return _coin_shortfall_text(bulk_price - coins, "10 capsules")
+	return ""
+
+
 func _roll_capsule_level() -> int:
 	var rates: Dictionary = CAConfig.CAPSULE["level_rates"]
 	var total := 0.0
@@ -1143,7 +1357,15 @@ func _on_open_pressed() -> void:
 
 func _on_quick_buy_toggled(enabled: bool) -> void:
 	quick_buy = enabled
+	_update_quick_buy_label()
 	_save_progress()
+
+
+func _update_quick_buy_label() -> void:
+	if quick_buy_check == null:
+		return
+	quick_buy_check.text = "Quick buy: %s" % ("On" if quick_buy else "Off")
+	quick_buy_check.tooltip_text = "On: capsule pulls skip the reveal and go straight to your inventory.\nOff: show the full reveal before storing a character."
 
 
 func _show_quick_rewards(results: Array) -> void:
@@ -1248,7 +1470,12 @@ func _show_result() -> void:
 		result_skill.text = "Skills: %s + %s" % [String(CAConfig.SKILLS[s1]["name"]), String(CAConfig.SKILLS[s3]["name"])]
 	else:
 		result_skill.text = "Skill: %s · level 3 adds %s" % [String(CAConfig.SKILLS[s1]["name"]), String(CAConfig.SKILLS[s3]["name"])]
-	btn_result_add.disabled = state != State.PREP or field.size() >= _party_limit()
+	var party_full := field.size() >= _party_limit()
+	btn_result_add.visible = state == State.PREP
+	btn_result_add.text = "Party full" if party_full else "Add to party"
+	btn_result_add.disabled = party_full
+	btn_result_add.tooltip_text = _party_full_reason() if party_full else "Add this character to the party."
+	btn_result_inventory.tooltip_text = "Move this character to the inventory."
 	result_overlay.visible = true
 
 
@@ -1256,10 +1483,10 @@ func _on_result_add() -> void:
 	if pending.is_empty():
 		return
 	if state != State.PREP:
-		_flash_status("Cannot add to party during a run — send to inventory.")
+		_flash_status("Cannot add to party during a run — move to inventory.")
 		return
 	if field.size() >= _party_limit():
-		_flash_status("Party is full — send this one to the inventory.")
+		_flash_status(_party_full_reason())
 		return
 	var role := String(pending["role"])
 	var race := String(pending["race"])
@@ -1460,7 +1687,7 @@ func _open_level_prompt() -> void:
 	level_prompt_open = true
 	best_level = maxi(best_level, run_level)
 	level_title.text = "LEVEL %d COMPLETE" % run_level
-	level_body.text = "Extract your %d fielded character%s to the inventory with their XP, levels and stars intact. This ends the run and resets its level progression.\n\nOr keep going into level %d: enemy spawns keep climbing and the money multiplier keeps rising as you push deeper (now x%.2f). Coins, best level, skill-tree levels and the inventory are kept either way." % [
+	level_body.text = "Extract your %d fielded character%s to the inventory with their XP, levels and stars intact. This ends the run and resets its level progression.\n\nOr keep going into level %d: enemy spawns keep climbing and the money multiplier keeps rising as you push deeper (now x%.2f). Coins, best level, skill-tree upgrades and the inventory are kept either way." % [
 		field.size(),
 		"" if field.size() == 1 else "s",
 		run_level + 1,
@@ -1544,7 +1771,8 @@ func _on_reset_confirmed() -> void:
 	coins = float(CAConfig.START["coins"])
 	capsules_bought = 0
 	capsule_stock = 0
-	tree_levels.clear()
+	tree_owned.clear()
+	tree_selected = ""
 	pending = {}
 	field.clear()
 	inventory.clear()
@@ -2020,25 +2248,230 @@ func _on_merge_all() -> void:
 # ===========================================================================
 #  Skill tree
 # ===========================================================================
-func _tree_level(id: String) -> int:
-	return int(tree_levels.get(id, 0))
+## Number of owned nodes on one effect line (also the effect's current level).
+func _tree_level(effect: String) -> int:
+	var count := 0
+	for id in tree_owned.keys():
+		if _tree_node_owned(String(id)) and String(CAConfig.SKILL_GRID["nodes"][id]["effect"]) == effect:
+			count += 1
+	return count
 
 
-func _tree_cost(id: String) -> int:
-	var node: Dictionary = CAConfig.SKILL_TREE[id]
-	var level := _tree_level(id)
-	var costs: Array = node["costs"]
-	if level >= costs.size():
+func _tree_node_owned(id: String) -> bool:
+	return CAConfig.SKILL_GRID["nodes"].has(id) and bool(tree_owned.get(id, false))
+
+
+func _tree_owned_ids() -> Array:
+	var ids: Array = []
+	for id in tree_owned.keys():
+		if _tree_node_owned(String(id)):
+			ids.append(String(id))
+	ids.sort()
+	return ids
+
+
+## Node on the centre cell; it is the only one available on a fresh tree.
+func _tree_centre_id() -> String:
+	var centre: Vector2i = CAConfig.SKILL_GRID["center"]
+	for id in CAConfig.SKILL_GRID["nodes"].keys():
+		if CAConfig.SKILL_GRID["nodes"][id]["cell"] == centre:
+			return String(id)
+	return ""
+
+
+func _tree_owned_cells() -> Dictionary:
+	var cells := {}
+	for id in _tree_owned_ids():
+		cells[CAConfig.SKILL_GRID["nodes"][id]["cell"]] = true
+	return cells
+
+
+## A node is revealed when it is the centre, already owned, or sits on one of
+## the four orthogonal cells next to an owned node. Unknown ids are never shown.
+func _tree_node_revealed(id: String) -> bool:
+	var nodes: Dictionary = CAConfig.SKILL_GRID["nodes"]
+	if not nodes.has(id):
+		return false
+	if _tree_node_owned(id) or id == _tree_centre_id():
+		return true
+	var cell: Vector2i = nodes[id]["cell"]
+	var owned_cells := _tree_owned_cells()
+	for offset in TREE_DIRS:
+		if owned_cells.has(cell + offset):
+			return true
+	return false
+
+
+## Revealed and not yet owned: candidates for selection and purchase. Purchase
+## may still be blocked by the order rule, cost or the rosterless guard.
+func _tree_revealed_ids() -> Array:
+	var ids: Array = []
+	for id in CAConfig.SKILL_GRID["nodes"].keys():
+		if not _tree_node_owned(String(id)) and _tree_node_revealed(String(id)):
+			ids.append(String(id))
+	ids.sort()
+	return ids
+
+
+func _tree_node_cost(id: String) -> int:
+	if not CAConfig.SKILL_GRID["nodes"].has(id):
 		return -1
-	return int(costs[level])
+	return int(CAConfig.SKILL_GRID["nodes"][id]["cost"])
 
 
-func _tree_owned(id: String) -> bool:
-	return _tree_level(id) > 0
+func _tree_is_conditional(effect: String) -> bool:
+	return effect in ["elves", "orcs", "humans", "dwarves"]
+
+
+## Valid node cells one step beyond the revealed frontier. They are drawn as
+## inert "?" cells so a small early tree reads as a discovery board, not a
+## mostly empty canvas.
+func _tree_ghost_cells() -> Array:
+	var nodes: Dictionary = CAConfig.SKILL_GRID["nodes"]
+	var shown_cells := _tree_owned_cells()
+	for id in _tree_revealed_ids():
+		shown_cells[nodes[id]["cell"]] = true
+	var ghosts: Array = []
+	for raw_id in nodes.keys():
+		var id := String(raw_id)
+		if _tree_node_owned(id) or _tree_node_revealed(id):
+			continue
+		var cell: Vector2i = nodes[id]["cell"]
+		for offset in TREE_DIRS:
+			if shown_cells.has(cell + offset):
+				ghosts.append(cell)
+				break
+	return ghosts
+
+
+func _tree_cell_sort(a: String, b: String) -> bool:
+	var nodes: Dictionary = CAConfig.SKILL_GRID["nodes"]
+	var cell_a: Vector2i = nodes[a]["cell"]
+	var cell_b: Vector2i = nodes[b]["cell"]
+	if cell_a.y != cell_b.y:
+		return cell_a.y < cell_b.y
+	return cell_a.x < cell_b.x
+
+
+## Owned and revealed nodes in reading order (top-to-bottom, left-to-right).
+func _tree_shown_ids() -> Array:
+	var ids: Array = _tree_owned_ids()
+	for id in _tree_revealed_ids():
+		if not ids.has(id):
+			ids.append(String(id))
+	ids.sort_custom(_tree_cell_sort)
+	return ids
+
+
+## Bounding box of the nodes and ghost frontier, in grid cells.
+func _tree_visible_bounds() -> Rect2i:
+	var nodes: Dictionary = CAConfig.SKILL_GRID["nodes"]
+	var cells: Array = []
+	for id in _tree_shown_ids():
+		cells.append(nodes[id]["cell"])
+	for cell in _tree_ghost_cells():
+		cells.append(cell)
+	if cells.is_empty():
+		var centre: Vector2i = CAConfig.SKILL_GRID["center"]
+		return Rect2i(centre, Vector2i.ONE)
+	var low: Vector2i = cells[0]
+	var high: Vector2i = cells[0]
+	for raw_cell in cells:
+		var cell: Vector2i = raw_cell
+		low.x = mini(low.x, cell.x)
+		low.y = mini(low.y, cell.y)
+		high.x = maxi(high.x, cell.x)
+		high.y = maxi(high.y, cell.y)
+	return Rect2i(low, high - low + Vector2i.ONE)
+
+
+## Previous-level node in the same effect line, or "" for level 1 / unknown ids.
+func _tree_prerequisite_id(id: String) -> String:
+	var nodes: Dictionary = CAConfig.SKILL_GRID["nodes"]
+	if not nodes.has(id):
+		return ""
+	var node: Dictionary = nodes[id]
+	var level := int(node["level"])
+	if level <= 1:
+		return ""
+	var ids: Array = CAConfig.nodes_for_effect(String(node["effect"]))
+	var index := level - 2
+	if index < 0 or index >= ids.size():
+		return ""
+	return String(ids[index])
+
+
+## Empty when the order rule allows the node; otherwise explains the missing
+## prerequisite. This is also used by the detail panel and BUY tooltip.
+func _tree_prerequisite_reason(id: String) -> String:
+	if not CAConfig.SKILL_GRID["nodes"].has(id):
+		return ""
+	var node: Dictionary = CAConfig.SKILL_GRID["nodes"][id]
+	var level := int(node["level"])
+	if level <= 1:
+		return ""
+	var prereq := _tree_prerequisite_id(id)
+	if prereq != "" and _tree_node_owned(prereq):
+		return ""
+	var effect := String(node["effect"])
+	var info: Dictionary = CAConfig.SKILL_EFFECTS.get(effect, {})
+	var label := String(info.get("label", effect))
+	return "Requires %s Lv %d first." % [label, level - 1]
+
+
+## Rosterless safety: with no characters and no capsule path, a purchase may not
+## leave fewer coins than one flat capsule. Ready stock, a pending result or an
+## available free capsule is a capsule path and bypasses this guard.
+func _tree_rosterless_guard_reason(cost: int) -> String:
+	if not field.is_empty() or not inventory.is_empty():
+		return ""
+	if capsule_stock > 0 or not pending.is_empty() or _free_capsule_active():
+		return ""
+	if coins - float(cost) < float(_capsule_base_price()):
+		return "No characters — keep %s coins for a capsule." % CAUi.format_num(_capsule_base_price())
+	return ""
+
+
+## Empty when BUY is allowed; otherwise the reason shown in the detail panel.
+func _tree_buy_block_reason(id: String) -> String:
+	var nodes: Dictionary = CAConfig.SKILL_GRID["nodes"]
+	if not nodes.has(id):
+		return "Unknown upgrade."
+	if _tree_node_owned(id):
+		return "This upgrade is already owned."
+	if not _tree_node_revealed(id):
+		return "This upgrade is not revealed yet."
+	var prereq_reason := _tree_prerequisite_reason(id)
+	if prereq_reason != "":
+		return prereq_reason
+	var cost := _tree_node_cost(id)
+	if coins < float(cost):
+		return "Need %s more coins." % CAUi.format_num(int(ceil(float(cost) - coins)))
+	return _tree_rosterless_guard_reason(cost)
 
 
 func _party_limit() -> int:
 	return mini(MAX_FIELD, 1 + _tree_level("party"))
+
+
+func _party_full_reason() -> String:
+	return "Party is full (%d/%d). Move someone to the inventory first." % [field.size(), _party_limit()]
+
+
+func _merge_unavailable_reason() -> String:
+	return "Merge needs a matching duplicate: same role, race and stars."
+
+
+func _merge_block_reason(unit) -> String:
+	if unit != null and int(unit.tier) >= int(CAConfig.TIER["max"]):
+		return "Already at max stars."
+	return _merge_unavailable_reason()
+
+
+func _merge_block_short(unit) -> String:
+	if unit != null and int(unit.tier) >= int(CAConfig.TIER["max"]):
+		return "Max stars"
+	return "No match"
 
 
 func _race_count(race: String) -> int:
@@ -2050,7 +2483,7 @@ func _race_count(race: String) -> int:
 
 
 func _conditional_active(id: String) -> bool:
-	if not _tree_owned(id):
+	if _tree_level(id) <= 0:
 		return false
 	var race := id
 	if id == "elves":
@@ -2106,76 +2539,372 @@ func _apply_tree_to_party() -> void:
 
 
 func _on_skill_tree_pressed() -> void:
+	if tree_selected != "" and not (_tree_node_owned(tree_selected) or _tree_node_revealed(tree_selected)):
+		tree_selected = ""
+	if tree_selected == "":
+		var centre := _tree_centre_id()
+		if centre != "" and not _tree_node_owned(centre):
+			tree_selected = centre
+		else:
+			var revealed := _tree_revealed_ids()
+			tree_selected = String(revealed[0]) if not revealed.is_empty() else ""
+	tree_feedback.text = ""
 	_refresh_tree()
 	tree_overlay.visible = true
+	_focus_tree_selection.call_deferred()
 
 
 func _on_close_tree() -> void:
 	tree_overlay.visible = false
+	if btn_tree != null:
+		btn_tree.grab_focus()
+
+
+func _on_tree_node_pressed(id: String) -> void:
+	if not (_tree_node_owned(id) or _tree_node_revealed(id)):
+		return
+	tree_selected = id
+	# Selection only restyles the grid: rebuilding here would drop keyboard focus
+	# and swallow a click on the node the player just chose.
+	_refresh_tree_node_states()
+	_update_tree_detail()
+
+
+func _on_tree_buy_pressed() -> void:
+	if tree_selected == "":
+		return
+	_buy_tree_node(tree_selected)
+
+
+func _tree_effect_color(effect: String) -> Color:
+	match effect:
+		"party":
+			return CAUi.GREEN
+		"coin":
+			return CAUi.GOLD
+		"move":
+			return Color(0.50, 0.83, 1.0)
+		"attack":
+			return CAUi.RED
+		"pickup":
+			return Color(0.79, 0.65, 1.0)
+		"elves":
+			return CAUi.race_color("elf")
+		"orcs":
+			return CAUi.race_color("orc")
+		"humans":
+			return CAUi.race_color("human")
+		"dwarves":
+			return CAUi.race_color("dwarf")
+	return CAUi.TEXT
 
 
 func _refresh_tree() -> void:
-	if tree_list == null:
+	if tree_grid_area == null:
+		return
+	var bounds := _tree_visible_bounds()
+	tree_grid_area.custom_minimum_size = Vector2(bounds.size) * TREE_CELL
+	tree_coins.text = "%s coins" % _format_coin_amount(coins)
+	for child in tree_grid_area.get_children():
+		tree_grid_area.remove_child(child)
+		child.queue_free()
+	tree_node_buttons.clear()
+	for id in _tree_shown_ids():
+		_add_tree_node_button(String(id), bounds.position)
+	for cell in _tree_ghost_cells():
+		_add_tree_ghost_slot(cell, bounds.position)
+	_update_tree_hint()
+	_update_tree_detail()
+
+
+func _add_tree_node_button(id: String, origin: Vector2i) -> void:
+	var nodes: Dictionary = CAConfig.SKILL_GRID["nodes"]
+	if not nodes.has(id):
+		return
+	var node: Dictionary = nodes[id]
+	var cell: Vector2i = node["cell"]
+	var button := Button.new()
+	button.add_theme_font_size_override("font_size", 10)
+	button.focus_mode = Control.FOCUS_ALL
+	button.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
+	button.pressed.connect(_on_tree_node_pressed.bind(id))
+	tree_grid_area.add_child(button)
+	button.position = Vector2(cell.x - origin.x, cell.y - origin.y) * TREE_CELL
+	button.size = Vector2(TREE_CELL - 6, TREE_CELL - 6)
+	tree_node_buttons[id] = button
+	_apply_tree_node_state(button, id)
+
+
+func _add_tree_ghost_slot(cell: Vector2i, origin: Vector2i) -> void:
+	var ghost := Label.new()
+	ghost.text = "?"
+	ghost.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	ghost.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	ghost.add_theme_font_size_override("font_size", 11)
+	ghost.add_theme_color_override("font_color", Color(0.38, 0.44, 0.58))
+	ghost.add_theme_stylebox_override("normal", CAUi.style_panel(Color(0.05, 0.07, 0.12, 0.55), Color(0.18, 0.22, 0.32, 0.65), 6, 0))
+	ghost.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	tree_grid_area.add_child(ghost)
+	ghost.position = Vector2(cell.x - origin.x, cell.y - origin.y) * TREE_CELL
+	ghost.size = Vector2(TREE_CELL - 6, TREE_CELL - 6)
+
+
+func _tree_node_caption(id: String) -> String:
+	var nodes: Dictionary = CAConfig.SKILL_GRID["nodes"]
+	if not nodes.has(id):
+		return "?"
+	var node: Dictionary = nodes[id]
+	var info: Dictionary = CAConfig.SKILL_EFFECTS[String(node["effect"])]
+	var effect := String(node["effect"])
+	var second := CAUi.format_num(_tree_node_cost(id))
+	if _tree_node_owned(id):
+		second = "ACTIVE" if _tree_is_conditional(effect) and _conditional_active(effect) else "OWNED"
+	return "%s\n%s" % [String(info["short"]), second]
+
+
+func _tree_node_tooltip(id: String) -> String:
+	var nodes: Dictionary = CAConfig.SKILL_GRID["nodes"]
+	if not nodes.has(id):
+		return ""
+	var node: Dictionary = nodes[id]
+	var info: Dictionary = CAConfig.SKILL_EFFECTS[String(node["effect"])]
+	var tip := "%s · Lv %d of %d\n%s" % [
+		String(info["label"]), int(node["level"]), int(info["max_level"]), String(info["desc"]),
+	]
+	if _tree_node_owned(id):
+		tip += "\nACTIVE" if _tree_is_conditional(String(node["effect"])) and _conditional_active(String(node["effect"])) else "\nOWNED"
+	else:
+		var block_reason := _tree_buy_block_reason(id)
+		if block_reason != "":
+			tip += "\n" + block_reason
+	return tip
+
+
+func _apply_tree_node_state(button: Button, id: String) -> void:
+	button.text = _tree_node_caption(id)
+	button.tooltip_text = _tree_node_tooltip(id)
+	_tree_style_node_button(button, id)
+
+
+func _refresh_tree_node_states() -> void:
+	for raw_id in tree_node_buttons.keys():
+		var button: Button = tree_node_buttons[raw_id]
+		if is_instance_valid(button):
+			_apply_tree_node_state(button, String(raw_id))
+
+
+func _focus_tree_selection() -> void:
+	if tree_selected != "" and tree_node_buttons.has(tree_selected):
+		var button: Button = tree_node_buttons[tree_selected]
+		if is_instance_valid(button):
+			button.grab_focus()
+			return
+	if tree_buy != null and tree_buy.visible and not tree_buy.disabled:
+		tree_buy.grab_focus()
+	elif tree_close != null:
+		tree_close.grab_focus()
+
+
+func _tree_style_node_button(button: Button, id: String) -> void:
+	var owned := _tree_node_owned(id)
+	var selected := id == tree_selected
+	var blocked := not owned and _tree_buy_block_reason(id) != ""
+	var normal_bg := CAUi.PANEL if owned else CAUi.PANEL_2
+	var normal_border := CAUi.GREEN if owned else (CAUi.GOLD.darkened(0.35) if blocked else CAUi.LINE_2)
+	var hover_border := CAUi.GREEN if owned and not selected else CAUi.ACCENT
+	var normal := CAUi.style_panel(normal_bg, normal_border, 6, 3)
+	var hover := CAUi.style_panel(Color(0.125, 0.165, 0.267), hover_border, 6, 3)
+	var pressed := CAUi.style_panel(Color(0.165, 0.208, 0.337), hover_border, 6, 3)
+	var focus := CAUi.style_panel(Color(0, 0, 0, 0), CAUi.GOLD, 6, 0)
+	focus.set_border_width_all(2)
+	if selected:
+		normal = CAUi.style_panel(normal_bg, CAUi.ACCENT, 6, 3)
+		hover = CAUi.style_panel(Color(0.125, 0.165, 0.267), CAUi.ACCENT, 6, 3)
+		pressed = CAUi.style_panel(Color(0.165, 0.208, 0.337), CAUi.ACCENT, 6, 3)
+		normal.set_border_width_all(2)
+		hover.set_border_width_all(2)
+		pressed.set_border_width_all(2)
+	button.add_theme_stylebox_override("normal", normal)
+	button.add_theme_stylebox_override("hover", hover)
+	button.add_theme_stylebox_override("pressed", pressed)
+	button.add_theme_stylebox_override("focus", focus)
+	_tree_style_node_text(button, id)
+
+
+## Effect-coloured label. Affordability is carried by the border and the BUY
+## action, so the 10px label stays readable in every state.
+func _tree_style_node_text(button: Button, id: String) -> void:
+	var base := _tree_effect_color(String(CAConfig.SKILL_GRID["nodes"][id]["effect"]))
+	for color_name in ["font_color", "font_hover_color", "font_pressed_color", "font_focus_color"]:
+		button.add_theme_color_override(color_name, base)
+
+
+## Live refresh while the overlay is open (no rebuild, so clicks are not eaten).
+func _update_tree_live() -> void:
+	if tree_overlay == null or not tree_overlay.visible:
 		return
 	tree_coins.text = "%s coins" % _format_coin_amount(coins)
-	for child in tree_list.get_children():
-		tree_list.remove_child(child)
-		child.queue_free()
-	for id in CAConfig.SKILL_TREE.keys():
-		var node: Dictionary = CAConfig.SKILL_TREE[id]
-		var level := _tree_level(String(id))
-		var max_level := int(node["max_level"])
-		var cost := _tree_cost(String(id))
-		var row := PanelContainer.new()
-		row.add_theme_stylebox_override("panel", CAUi.style_panel(CAUi.PANEL, CAUi.LINE, 8, 8))
-		tree_list.add_child(row)
-		var row_box := HBoxContainer.new()
-		row_box.add_theme_constant_override("separation", 10)
-		row.add_child(row_box)
-		var info := VBoxContainer.new()
-		info.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		info.add_theme_constant_override("separation", 0)
-		row_box.add_child(info)
-		info.add_child(_label(String(node["label"]), 13, CAUi.TEXT))
-		info.add_child(_label(String(node["desc"]), 10, CAUi.MUTED))
-		var status_text := "Lv %d/%d" % [level, max_level]
-		var conditional := String(id) in ["elves", "orcs", "humans", "dwarves"]
-		if conditional and level == 0:
-			status_text = "Locked"
-		elif _conditional_active(String(id)):
-			status_text += " · ACTIVE"
-		var status_color := CAUi.GREEN if _conditional_active(String(id)) else CAUi.MUTED
-		info.add_child(_label(status_text, 10, status_color))
-		if level >= max_level:
-			row_box.add_child(_label("MAXED", 10, CAUi.GOLD))
+	_refresh_tree_node_states()
+	_update_tree_hint()
+	_update_tree_detail()
+
+
+func _update_tree_hint() -> void:
+	if tree_hint == null:
+		return
+	var total := CAConfig.SKILL_GRID["nodes"].size()
+	if _tree_owned_ids().size() >= total:
+		tree_hint.text = "All %d upgrades owned." % total
+		return
+	var centre := _tree_centre_id()
+	if centre != "" and not _tree_node_owned(centre):
+		tree_hint.text = "Buy the centre upgrade to reveal its neighbours.  ? = not revealed yet."
+	else:
+		tree_hint.text = "Select an upgrade to inspect it.  ? = not revealed yet."
+
+
+func _update_tree_detail() -> void:
+	if tree_detail_title == null:
+		return
+	var nodes: Dictionary = CAConfig.SKILL_GRID["nodes"]
+	if tree_selected == "" or not nodes.has(tree_selected):
+		tree_detail_title.text = "Select an upgrade."
+		tree_detail_title.add_theme_color_override("font_color", CAUi.MUTED)
+		tree_detail_desc.text = ""
+		tree_detail_status.text = ""
+		tree_buy.visible = false
+		tree_buy.disabled = true
+		return
+	var id := tree_selected
+	var node: Dictionary = nodes[id]
+	var effect := String(node["effect"])
+	var info: Dictionary = CAConfig.SKILL_EFFECTS[effect]
+	var owned := _tree_node_owned(id)
+	var cost := _tree_node_cost(id)
+	var block_reason := "" if owned else _tree_buy_block_reason(id)
+	tree_detail_title.text = "%s · Lv %d of %d" % [String(info["label"]), int(node["level"]), int(info["max_level"])]
+	tree_detail_title.add_theme_color_override("font_color", _tree_effect_color(effect))
+	tree_detail_desc.text = String(info["desc"])
+	var status_text := "OWNED" if owned else "Cost: %s" % CAUi.format_num(cost)
+	var status_color := CAUi.GREEN if owned else CAUi.TEXT
+	var conditional := _tree_is_conditional(effect)
+	if not owned and block_reason != "":
+		status_text += "\n" + block_reason
+		status_color = CAUi.GOLD
+	if conditional:
+		# The four race conditionals also show their live activation state.
+		var active := _conditional_active(effect)
+		status_text += "\n%s — %d of 3 %s fielded" % ["ACTIVE" if active else "Not active", _race_count(_tree_conditional_race(effect)), effect]
+		if owned:
+			status_color = CAUi.GREEN if active else CAUi.MUTED
+	tree_detail_status.text = status_text
+	tree_detail_status.add_theme_color_override("font_color", status_color)
+	tree_buy.visible = not owned
+	if not owned:
+		tree_buy.disabled = block_reason != ""
+		tree_buy.text = "BUY · %s" % CAUi.format_num(cost)
+		if block_reason != "":
+			tree_buy.tooltip_text = block_reason
 		else:
-			var buy := _button("%s · %s" % ["BUY", CAUi.format_num(cost)], _buy_tree_node.bind(String(id)))
-			buy.disabled = coins < cost
-			row_box.add_child(buy)
+			tree_buy.tooltip_text = "Buy %s for %s coins." % [String(info["label"]), CAUi.format_num(cost)]
+
+
+func _tree_conditional_race(id: String) -> String:
+	match id:
+		"elves":
+			return "elf"
+		"orcs":
+			return "orc"
+		"humans":
+			return "human"
+		"dwarves":
+			return "dwarf"
+	return ""
 
 
 func _buy_tree_node(id: String) -> void:
-	var node: Dictionary = CAConfig.SKILL_TREE[id]
-	var level := _tree_level(id)
-	if level >= int(node["max_level"]):
+	var nodes: Dictionary = CAConfig.SKILL_GRID["nodes"]
+	if not nodes.has(id):
 		return
-	var cost := _tree_cost(id)
-	if coins < cost:
+	if _tree_node_owned(id) or not _tree_node_revealed(id):
+		return
+	var prereq_reason := _tree_prerequisite_reason(id)
+	if prereq_reason != "":
+		_flash_status(prereq_reason)
+		return
+	var cost := _tree_node_cost(id)
+	if coins < float(cost):
 		_flash_status("Not enough coins.")
 		return
-	coins -= cost
-	tree_levels[id] = level + 1
+	var guard_reason := _tree_rosterless_guard_reason(cost)
+	if guard_reason != "":
+		_flash_status(guard_reason)
+		return
+	var revealed_before := _tree_revealed_ids()
+	coins -= float(cost)
+	tree_owned[id] = true
+	tree_selected = id
 	_apply_tree_to_party()
 	_refresh_ui()
 	_refresh_tree()
-	_flash_status("%s → Lv %d." % [String(node["label"]), level + 1])
+	_focus_tree_selection.call_deferred()
+	var newly_revealed := 0
+	for other in _tree_revealed_ids():
+		if not revealed_before.has(other):
+			newly_revealed += 1
+	var info: Dictionary = CAConfig.SKILL_EFFECTS[String(nodes[id]["effect"])]
+	var message := ""
+	if newly_revealed > 0:
+		message = "%s bought — %d new upgrade%s revealed." % [
+			String(info["label"]), newly_revealed, "" if newly_revealed == 1 else "s"
+		]
+	else:
+		message = "%s bought — no new upgrades revealed here." % String(info["label"])
+	tree_feedback.text = message
+	_flash_status(message)
 	_save_progress()
+
+
+## Tolerant loader for saved tree state: Array of node ids (or a Dictionary
+## whose keys are ids). Unknown ids are dropped, duplicates collapse, and an
+## effect never ends up with more owned nodes than its max_level (the
+## highest-level extras are dropped).
+func _sanitize_tree_owned(raw) -> Dictionary:
+	var nodes: Dictionary = CAConfig.SKILL_GRID["nodes"]
+	var wanted := {}
+	if typeof(raw) == TYPE_ARRAY:
+		for entry in raw:
+			if typeof(entry) != TYPE_STRING and typeof(entry) != TYPE_STRING_NAME:
+				continue
+			var entry_id := String(entry)
+			if nodes.has(entry_id):
+				wanted[entry_id] = true
+	elif typeof(raw) == TYPE_DICTIONARY:
+		for key in raw.keys():
+			if typeof(key) != TYPE_STRING and typeof(key) != TYPE_STRING_NAME:
+				continue
+			var key_id := String(key)
+			if nodes.has(key_id):
+				wanted[key_id] = true
+	var owned := {}
+	for effect in CAConfig.SKILL_EFFECTS.keys():
+		var limit := int(CAConfig.SKILL_EFFECTS[effect]["max_level"])
+		var granted := 0
+		for id in CAConfig.nodes_for_effect(String(effect)):
+			if granted >= limit:
+				break
+			if wanted.has(id):
+				owned[id] = true
+				granted += 1
+	return owned
 
 
 # ===========================================================================
 #  Field / inventory actions
 # ===========================================================================
 func select_field(id: int) -> void:
+	status_override = ""
+	status_timer = 0.0
 	selected_field_id = id
 	selected_inv_key = ""
 	field_dirty = true
@@ -2184,6 +2913,8 @@ func select_field(id: int) -> void:
 
 
 func select_inv_key(key: String) -> void:
+	status_override = ""
+	status_timer = 0.0
 	selected_inv_key = key
 	selected_field_id = -1
 	inv_dirty = true
@@ -2191,30 +2922,20 @@ func select_inv_key(key: String) -> void:
 	_refresh_ui()
 
 
+## Clicking a party card only selects it. Moving a character to the inventory
+## is an explicit action through the detail panel button.
 func click_field(id: int) -> void:
-	if state == State.PREP:
-		var f := _find_fighter(id)
-		if f == null:
-			return
-		var key := _unit_key(f)
-		_inventory_add(f.role, f.race, f.level, f.tier, f.xp)
-		field.erase(f)
-		selected_field_id = -1
-		selected_inv_key = key
-		field_dirty = true
-		inv_dirty = true
-		detail_dirty = true
-		_refresh_ui()
-		_save_progress()
-	else:
-		select_field(id)
+	if _find_fighter(id) == null:
+		return
+	select_field(id)
 
 
+## Clicking an inventory row only selects it. Adding a character to the party
+## is an explicit action through the row's Add to party button.
 func click_inv(key: String) -> void:
-	if state == State.PREP:
-		_on_inv_field(key)
-	else:
-		select_inv_key(key)
+	if _inventory_find(key) == null:
+		return
+	select_inv_key(key)
 
 
 func _on_bench_selected() -> void:
@@ -2230,6 +2951,7 @@ func _on_bench_selected() -> void:
 	inv_dirty = true
 	detail_dirty = true
 	_refresh_ui()
+	_flash_status("Moved %s to inventory." % String(CAConfig.ROLES[f.role]["name"]))
 	_save_progress()
 
 
@@ -2237,7 +2959,7 @@ func _on_field_selected() -> void:
 	if state != State.PREP or selected_inv_key == "":
 		return
 	if field.size() >= _party_limit():
-		_flash_status("Party is full.")
+		_flash_status(_party_full_reason())
 		return
 	var unit := _inventory_take_unit(selected_inv_key)
 	if unit == null:
@@ -2250,6 +2972,7 @@ func _on_field_selected() -> void:
 	inv_dirty = true
 	detail_dirty = true
 	_refresh_ui()
+	_flash_status("Added %s to the party." % String(CAConfig.ROLES[fighter.role]["name"]))
 	_save_progress()
 
 
@@ -2262,7 +2985,7 @@ func _on_inv_field(key: String) -> void:
 	if state != State.PREP:
 		return
 	if field.size() >= _party_limit():
-		_flash_status("Party is full.")
+		_flash_status(_party_full_reason())
 		return
 	var unit := _inventory_take_unit(key)
 	if unit == null:
@@ -2275,6 +2998,7 @@ func _on_inv_field(key: String) -> void:
 	inv_dirty = true
 	detail_dirty = true
 	_refresh_ui()
+	_flash_status("Added %s to the party." % String(CAConfig.ROLES[fighter.role]["name"]))
 	_save_progress()
 
 
@@ -3293,7 +4017,7 @@ func _save_progress() -> void:
 		"capsule_stock": capsule_stock,
 		"free_capsule_ready": free_capsule_ready,
 		"quick_buy": quick_buy,
-		"tree_levels": tree_levels.duplicate(true),
+		"tree_owned": _tree_owned_ids(),
 		"pending": pending.duplicate(true),
 	}
 	var run_state := {
@@ -3515,15 +4239,11 @@ func _load_progress() -> bool:
 	quick_buy = bool(meta.get("quick_buy", false))
 	quick_buy_check.set_pressed_no_signal(quick_buy)
 
-	# Skill tree: keep levels for nodes that still exist, clamp to new caps.
-	tree_levels.clear()
-	var raw_tree = meta.get("tree_levels", null)
-	if typeof(raw_tree) == TYPE_DICTIONARY:
-		for id in CAConfig.SKILL_TREE.keys():
-			var max_node := int(CAConfig.SKILL_TREE[id]["max_level"])
-			var node_level := clampi(int(raw_tree.get(String(id), 0)), 0, max_node)
-			if node_level > 0:
-				tree_levels[String(id)] = node_level
+	# Skill tree: only owned node ids are stored; unknown ids are dropped and
+	# per-effect totals are clamped to the current max levels.
+	tree_owned.clear()
+	tree_owned.merge(_sanitize_tree_owned(meta.get("tree_owned", null)))
+	tree_selected = ""
 
 	var saved_phase := String(state_data.get("phase", "prep"))
 	for raw in saved_party:
@@ -3657,11 +4377,26 @@ func _update_ui(delta: float) -> void:
 		detail_dirty = false
 		_update_detail()
 
+	if tree_overlay.visible:
+		_update_tree_live()
+
 	for card in field_cards:
 		card.queue_redraw()
 
 
 func _update_labels() -> void:
+	_update_quick_buy_label()
+	stat_boxes["LEVEL"].visible = state != State.PREP
+	stat_boxes["KILLS"].visible = state != State.PREP
+	var run_live := state == State.RUNNING
+	tree_live_label.visible = run_live
+	result_live_label.visible = run_live
+	bulk_live_label.visible = run_live
+	if run_live:
+		tree_live_label.text = "● RUNNING · Lv %d · %d/%d alive" % [run_level, _alive_party_count(), field.size()]
+		var live_text := "● RUNNING · the run continues (Lv %d)" % run_level
+		result_live_label.text = live_text
+		bulk_live_label.text = live_text
 	lbl_coins.text = _format_coin_amount(coins)
 	lbl_level.text = str(run_level)
 	lbl_kills.text = str(kills)
@@ -3669,11 +4404,17 @@ func _update_labels() -> void:
 	lbl_money.text = "x%.2f" % money_mult
 	lbl_best.text = str(best_level)
 	lbl_capsule_count.text = "Bought %s" % CAUi.format_num(capsules_bought)
+	var capsule_shortfall := _capsule_shortfall_text()
 	if _free_capsule_active():
 		lbl_price.text = "First free"
+		lbl_price.add_theme_color_override("font_color", CAUi.MUTED)
+	elif capsule_shortfall != "":
+		lbl_price.text = capsule_shortfall
+		lbl_price.add_theme_color_override("font_color", CAUi.GOLD)
 	else:
 		lbl_price.text = "Next %s" % CAUi.format_num(_capsule_price())
-	lbl_field_count.text = "%d / %d · XP %d%%" % [field.size(), _party_limit(), int(round(_xp_gain_multiplier() * 100.0))]
+		lbl_price.add_theme_color_override("font_color", CAUi.MUTED)
+	lbl_field_count.text = "%d / %d · XP gain %d%%" % [field.size(), _party_limit(), int(round(_xp_gain_multiplier() * 100.0))]
 	lbl_inv_count.text = CAUi.format_num(_inv_total())
 	if state == State.RUNNING and run_to_death:
 		lbl_phase.text = "TO THE DEATH"
@@ -3726,19 +4467,32 @@ func _update_buttons() -> void:
 		btn_buy.remove_theme_color_override("font_pressed_color")
 	btn_buy.disabled = not available or busy or coins < price
 	btn_buy.visible = capsule_stock == 0
+	if free:
+		btn_buy.tooltip_text = "Open your free starter capsule."
+	elif coins < price:
+		btn_buy.tooltip_text = _coin_shortfall_text(float(price) - coins, "a capsule")
+	else:
+		btn_buy.tooltip_text = "Buy one capsule for %s coins." % CAUi.format_num(price)
 
 	btn_buy10.text = "BUY 10 · %s" % CAUi.format_num(bulk_price)
 	btn_buy10.disabled = not available or busy or coins < bulk_price
 	btn_buy10.visible = capsule_stock == 0
+	if coins < bulk_price:
+		btn_buy10.tooltip_text = _coin_shortfall_text(float(bulk_price) - coins, "10 capsules")
+	else:
+		btn_buy10.tooltip_text = "Buy 10 capsules for %s coins." % CAUi.format_num(bulk_price)
 
 	btn_open.visible = capsule_stock > 0
 	btn_open.disabled = not available
 	btn_open.text = "OPEN CAPSULE" if capsule_stock == 1 else "OPEN %d CAPSULES" % capsule_stock
+	btn_open.tooltip_text = "Open your ready capsule." if capsule_stock == 1 else "Open your %d ready capsules." % capsule_stock
 	capsule_visual.set_ready(capsule_stock > 0)
 
 	btn_start_run.disabled = state != State.PREP or field.is_empty()
 	btn_start_run.visible = state == State.PREP
+	btn_start_run.tooltip_text = "Add at least one character to the party first." if field.is_empty() else "Choose Regular Run or Run to the Death."
 	btn_merge_all.disabled = state != State.PREP
+	btn_merge_all.tooltip_text = "Merge every available duplicate one pair at a time." if state == State.PREP else "Merging is available during prep only."
 
 
 func _rebuild_field() -> void:
@@ -3803,7 +4557,11 @@ func _add_inventory_row(key: String, count: int) -> void:
 		style = CAUi.style_panel(Color(0.078, 0.106, 0.188), CAUi.ACCENT, 9, 8)
 	row.add_theme_stylebox_override("panel", style)
 	row.mouse_filter = Control.MOUSE_FILTER_STOP
+	row.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
+	row.tooltip_text = "Click to view stats."
 	row.gui_input.connect(_on_inv_row_input.bind(key))
+	row.mouse_entered.connect(_on_inv_row_hover.bind(row, key, true))
+	row.mouse_exited.connect(_on_inv_row_hover.bind(row, key, false))
 	inv_box.add_child(row)
 
 	var h := HBoxContainer.new()
@@ -3840,16 +4598,31 @@ func _add_inventory_row(key: String, count: int) -> void:
 	count_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	h.add_child(count_label)
 
-	var field_btn := _button("Party", _on_inv_field.bind(key))
-	field_btn.custom_minimum_size = Vector2(54, 0)
-	field_btn.disabled = state != State.PREP or field.size() >= _party_limit()
+	var party_full := field.size() >= _party_limit()
+	var field_btn := _button("Add to party", _on_inv_field.bind(key))
+	field_btn.custom_minimum_size = Vector2(94, 0)
+	field_btn.visible = state == State.PREP
+	field_btn.text = "Party full" if party_full else "Add to party"
+	field_btn.disabled = party_full
+	field_btn.tooltip_text = _party_full_reason() if party_full else "Add this character to the party."
 	h.add_child(field_btn)
 
 	var merge_btn := _button("Merge", _on_inv_merge.bind(key))
-	merge_btn.custom_minimum_size = Vector2(54, 0)
+	merge_btn.custom_minimum_size = Vector2(64, 0)
+	merge_btn.visible = state == State.PREP
 	var sample := _inventory_find(key)
-	merge_btn.disabled = state != State.PREP or sample == null or not _can_merge_unit(sample)
+	var merge_ok := sample != null and _can_merge_unit(sample)
+	merge_btn.text = "Merge" if merge_ok else _merge_block_short(sample)
+	merge_btn.disabled = not merge_ok
+	merge_btn.tooltip_text = "Merge this character with a matching duplicate." if merge_ok else _merge_block_reason(sample)
 	h.add_child(merge_btn)
+
+
+func _on_inv_row_hover(row: PanelContainer, key: String, hovered: bool) -> void:
+	if not is_instance_valid(row) or key == selected_inv_key:
+		return
+	var style := CAUi.style_panel(CAUi.PANEL_2, CAUi.LINE_2, 9, 8) if hovered else CAUi.style_panel(CAUi.PANEL, CAUi.LINE, 9, 8)
+	row.add_theme_stylebox_override("panel", style)
 
 
 func _update_detail() -> void:
@@ -3879,10 +4652,15 @@ func _update_detail() -> void:
 		detail_skill1.text = _skill_label(f.skill1, f.skill1_timer, true)
 		detail_skill2.visible = f.skill3 != ""
 		detail_skill2.text = _skill_label(f.skill3, f.skill3_timer, true) if f.skill3 != "" else ""
-		btn_bench.visible = true
+		var field_merge_ok := _can_merge_unit(f)
+		btn_bench.visible = state == State.PREP
+		btn_bench.disabled = false
+		btn_bench.tooltip_text = "Move this character to the inventory."
 		btn_field.visible = false
-		btn_bench.disabled = state != State.PREP
-		btn_merge.disabled = state != State.PREP or not _can_merge_unit(f)
+		btn_merge.visible = state == State.PREP
+		btn_merge.disabled = not field_merge_ok
+		btn_merge.text = "Merge" if field_merge_ok else _merge_block_short(f)
+		btn_merge.tooltip_text = "Merge this character with a matching duplicate." if field_merge_ok else _merge_block_reason(f)
 	elif selected_inv_key != "":
 		var f := _inventory_find(selected_inv_key)
 		if f == null:
@@ -3911,10 +4689,17 @@ func _update_detail() -> void:
 		detail_skill1.text = _skill_label(f.skill1, 0.0, false)
 		detail_skill2.visible = f.skill3 != ""
 		detail_skill2.text = _skill_label(f.skill3, 0.0, false) if f.skill3 != "" else ""
+		var inv_merge_ok := _can_merge_unit(f)
+		var party_full := field.size() >= _party_limit()
 		btn_bench.visible = false
-		btn_field.visible = true
-		btn_field.disabled = state != State.PREP or field.size() >= _party_limit()
-		btn_merge.disabled = state != State.PREP or not _can_merge_unit(f)
+		btn_field.visible = state == State.PREP
+		btn_field.text = "Party full" if party_full else "Add to party"
+		btn_field.disabled = party_full
+		btn_field.tooltip_text = _party_full_reason() if party_full else "Add this character to the party."
+		btn_merge.visible = state == State.PREP
+		btn_merge.disabled = not inv_merge_ok
+		btn_merge.text = "Merge" if inv_merge_ok else _merge_block_short(f)
+		btn_merge.tooltip_text = "Merge this character with a matching duplicate." if inv_merge_ok else _merge_block_reason(f)
 	else:
 		_show_detail_empty()
 
@@ -3926,7 +4711,7 @@ func _show_detail_content(visible: bool) -> void:
 
 func _show_detail_empty() -> void:
 	_show_detail_content(false)
-	detail_hint.text = "Select a character from the party or the inventory."
+	detail_hint.text = "Click a party card or inventory row to view stats."
 
 
 func _skill_label(skill_id: String, timer: float, active: bool) -> String:
