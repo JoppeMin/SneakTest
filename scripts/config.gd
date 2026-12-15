@@ -61,14 +61,16 @@ const FLOCK := {
 	"goal_timeout": 14.0,
 }
 
-## No starting coins: the first capsule is free while the inventory is empty.
+## No starting coins. At a fresh game or after a wipe/Continue, the free single
+## capsule is offered only while the inventory is empty and coins are below the
+## flat single-capsule price; it is forfeited once the player can afford one.
 const START := {
 	"coins": 0,
 }
 
+## Flat capsule pricing: every pull costs `base_price`, with no escalation.
 const CAPSULE := {
 	"base_price": 20,
-	"price_step": 0.5,
 	"bulk_count": 10,
 	"level_rates": {1: 70, 2: 25, 3: 4, 4: 0.95, 5: 0.05},
 }

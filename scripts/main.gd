@@ -163,6 +163,8 @@ func _ready() -> void:
 	add_child(coin_layer)
 	coin_layer.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	var loaded := _load_progress()
+	if not loaded:
+		_reset_free_capsule_eligibility()
 	_refresh_money_mult()
 	_reset_flock()
 	_refresh_ui()
@@ -989,25 +991,36 @@ func _update_level_clear(delta: float) -> void:
 # ===========================================================================
 #  Economy / capsule
 # ===========================================================================
-func _capsule_price_at(index: int) -> int:
-	return int(CAConfig.CAPSULE["base_price"]) + int(floor(float(index) * float(CAConfig.CAPSULE["price_step"])))
+func _capsule_base_price() -> int:
+	return int(CAConfig.CAPSULE["base_price"])
 
 
 func _capsule_price() -> int:
 	if _free_capsule_active():
 		return 0
-	return _capsule_price_at(capsules_bought)
+	return _capsule_base_price()
 
 
 func _free_capsule_active() -> bool:
+	# The one-time free capsule is not banked: once the player can afford the
+	# flat price, the entitlement is gone for good, even if coins are spent later.
+	_forfeit_free_capsule_if_affordable()
 	return free_capsule_ready and inventory.is_empty() and _capsule_available()
 
 
+func _forfeit_free_capsule_if_affordable() -> void:
+	if free_capsule_ready and coins >= _capsule_base_price():
+		free_capsule_ready = false
+
+
+## Fresh game / Continue after a wipe: arm the free capsule only when there are
+## no unfielded characters and the player cannot afford a capsule.
+func _reset_free_capsule_eligibility() -> void:
+	free_capsule_ready = inventory.is_empty() and coins < _capsule_base_price()
+
+
 func _capsule_price_10() -> int:
-	var total := 0
-	for i in range(int(CAConfig.CAPSULE["bulk_count"])):
-		total += _capsule_price_at(capsules_bought + i)
-	return total
+	return _capsule_base_price() * int(CAConfig.CAPSULE["bulk_count"])
 
 
 func _capsule_available() -> bool:
@@ -1059,14 +1072,12 @@ func _on_buy_pressed() -> void:
 		return
 	if capsule_stock > 0 or not pending.is_empty():
 		return
-	var free := _free_capsule_active()
 	var price := _capsule_price()
 	if coins < price:
 		_flash_status("Not enough coins.")
 		return
 	coins -= price
-	if free:
-		free_capsule_ready = false
+	free_capsule_ready = false
 	capsules_bought += 1
 	if quick_buy:
 		var rolled := _roll_capsule()
@@ -1408,7 +1419,7 @@ func _on_continue() -> void:
 	level_overlay.visible = false
 	state = State.PREP
 	_clear_run_progress()
-	free_capsule_ready = inventory.is_empty()
+	_reset_free_capsule_eligibility()
 	_flash_status("Prep — rebuild from your inventory and capsules, then Start Run.")
 	_refresh_ui()
 	_save_progress()
@@ -1534,10 +1545,10 @@ func _on_reset_confirmed() -> void:
 	capsules_bought = 0
 	capsule_stock = 0
 	tree_levels.clear()
-	free_capsule_ready = true
 	pending = {}
 	field.clear()
 	inventory.clear()
+	_reset_free_capsule_eligibility()
 	enemies.clear()
 	projectiles.clear()
 	effects.clear()
@@ -3177,12 +3188,14 @@ func _update_coin_fly(delta: float) -> void:
 		if float(entry["age"]) >= float(entry["duration"]):
 			coins += float(entry["value"])
 			coin_fly.remove_at(i)
+	_forfeit_free_capsule_if_affordable()
 
 
 func _flush_coin_fly() -> void:
 	for entry in coin_fly:
 		coins += float(entry["value"])
 	coin_fly.clear()
+	_forfeit_free_capsule_if_affordable()
 
 
 func _coin_target_position() -> Vector2:
@@ -3599,7 +3612,8 @@ func _load_progress() -> bool:
 		_clear_run_progress()
 		_refresh_money_mult()
 
-	free_capsule_ready = bool(meta.get("free_capsule_ready", inventory.is_empty())) and inventory.is_empty()
+	var saved_free := bool(meta.get("free_capsule_ready", inventory.is_empty()))
+	free_capsule_ready = saved_free and inventory.is_empty() and coins < _capsule_base_price()
 	field_dirty = true
 	inv_dirty = true
 	detail_dirty = true

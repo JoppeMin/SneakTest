@@ -54,10 +54,12 @@ in CI instead, replace the artifact step with a Godot setup + export step.
 
 ## The loop
 
-1. **PREP** — start with **0 coins** and a **party limit of 1**. The **first
-   capsule is free** whenever your inventory is empty at the start of a run (a
-   fresh game, or after a total wipe with no unfielded survivors); the buy button
-   turns **gold**. Buy/open the capsule, add characters to the **party**, merge
+1. **PREP** — start with **0 coins** and a **party limit of 1**. At a fresh
+   game or after a wipe/Continue, a free capsule is offered only while your
+   inventory is empty and your coins are below the flat single-capsule price
+   (20); the buy button turns **gold** when it is. If you can already afford
+   one, there is no free capsule and the entitlement is forfeited rather than
+   banked. Buy/open the capsule, add characters to the **party**, merge
    duplicates into higher **star tiers**, then **START RUN**. Characters gain
    levels through XP while fielded. The **skill tree** is the coin sink for
    extra party slots and permanent upgrades.
@@ -131,11 +133,15 @@ gained.
 used on avatar level badges, the party-card top tick, inventory level text, the
 detail panel and the capsule result.
 
-The capsule price starts at 20 and rises by `floor(bought * 0.5)`, except the
-**first capsule is free** when your inventory is empty (the button is gold).
-**BUY 10** queues ten capsules in the machine; **OPEN 10 CAPSULES** shows what
-came out in a **best-first list** and adds them all to the inventory. The single
-capsule keeps its detail card with Add to party / Send to inventory.
+Every capsule costs a flat **20 coins** — the price never rises with purchases —
+and **BUY 10** costs **200 coins**. A free single capsule is offered only at a
+fresh game or after a wipe/Continue, while your inventory is empty and your
+coins are below 20; the button is gold. If you can afford one, the free
+entitlement is forfeited rather than banked, and any paid single purchase or
+**BUY 10** also consumes it. **BUY 10** queues ten capsules in the machine;
+**OPEN 10 CAPSULES** shows what came out in a **best-first list** and adds them
+all to the inventory. The single capsule keeps its detail card with Add to party
+/ Send to inventory.
 
 The **Quick buy** toggle in the top bar skips the ready/reward pages: a purchase
 opens immediately, its pulls go to the inventory, and a small **rewards popup**
@@ -318,8 +324,9 @@ progress bar, so availability is visible without opening the detail panel.
 - The **party limit is 1 + the Party size skill-tree level (max 5)**. Capsules
   and the 10× bulk open are usable during a run (new characters go to the
   inventory); adding to the party, bench and manual merge are prep-only.
-- If the wipe leaves **no unfielded survivors**, the next prep's first capsule
-  is free again; if any inventory spares remain, the normal price applies.
+- If the wipe leaves **no unfielded survivors**, the next prep offers the free
+  capsule again only while coins are below 20; if you can afford one, no free
+  capsule is granted. If any inventory spares remain, the normal price applies.
 
 ![Skill tree](preview_tree.png)
 ![Running](preview.png)
@@ -392,7 +399,7 @@ session and bought with coins; **Settings → Clear current progress** clears th
 ## Tuning & extending
 
 **All balance numbers live in [`scripts/config.gd`](scripts/config.gd):**
-arena view, world size, camera follow, starting coins, capsule price + level
+arena view, world size, camera follow, starting coins, flat capsule price + level
 rates + bulk count, party cap + **skill-tree costs/effects**, pickups (coin/boost
 radii, weights, drop chance, stat amounts), classic boid weights, **global 2×
 movement**, level scaling, role stats, race modifiers, skill numbers (incl. Stomp
@@ -407,8 +414,10 @@ knockback), enemy scaling/types, money multiplier, caps.
   `CAConfig.WORLD` (map size/margins) and `CAConfig.CAMERA` (follow speed);
   each role's `rank` sets its line.
 - **Capsule drops:** edit `CAConfig.CAPSULE.level_rates` (the 70/25/4/0.95/0.05
-  table) and `bulk_count` (10). The **party limit** is `1 + party skill-tree
-  level`, capped by `MAX_FIELD` (5); `CAConfig.TEAM.max_field` is that max.
+  table), `base_price` (the flat 20-coin single price) and `bulk_count` (10;
+  BUY 10 is `base_price × bulk_count`). The **party limit** is `1 + party
+  skill-tree level`, capped by `MAX_FIELD` (5); `CAConfig.TEAM.max_field` is
+  that max.
 - **XP & stars:** edit `CAConfig.XP` (`per_kill`, `base_required`, `growth`),
   `CAConfig.XP.per_member_reduction` (0.10 per party member),
   `CAConfig.XP.min_gain_mult` (0.5 floor), `CAConfig.LEVEL.max` (20) and
@@ -433,10 +442,14 @@ knockback), enemy scaling/types, money multiplier, caps.
   multiplier and `_tree_coin_mult()` scale the banked value. Coins are floats,
   so the multiplier's fraction accrues; `_format_coin_amount()` switches from
   one decimal to an integer display at 50.
-- **Free first capsule:** `CAConfig.START.coins` is **0**. The main arms the
-  free capsule when the inventory is empty at the start of a run and consumes
-  it on the first purchase or inventory add; the golden button styling lives in
-  `_update_buttons`.
+- **Free capsule:** `CAConfig.START.coins` is **0**. A fresh game or a
+  wipe/Continue arms the one-time free capsule only when the inventory is empty
+  and `coins < base_price` (20); `_free_capsule_active()` forfeits it as soon as
+  the player can afford one, including after earning coins, so spending back
+  below 20 does not restore it. Any single purchase (free or paid) consumes it,
+  and BUY 10 clears it too. Loading a save preserves the saved flag but applies
+  the same inventory/affordability gate; it never re-arms a spent entitlement.
+  The golden button styling lives in `_update_buttons`.
 - **Coins & boosts:** edit `CAConfig.PICKUPS` (attraction/pickup radii, the
   coin/boost weights — boosts outrank coins — the 5% drop chance, the stat
   amounts and colours); the tree Pickup range / Coin value nodes scale these.
@@ -483,11 +496,19 @@ knockback), enemy scaling/types, money multiplier, caps.
 ## Validation
 
 - Headless `godot --headless --path . --quit` loads with no script errors.
-- **Free first capsule:** start `coins=0`, `free=true`, price 0; buying consumed
-  it (`bought=1`, next price 20); a total wipe with an empty inventory re-armed
-  it on Continue; adding an inventory spare disabled it (price 20).
+- **Free capsule & flat price (current build, headless):** a fresh game started
+  at `coins=0` with the entitlement armed and the single price 0; buying
+  consumed it (`bought=1`, next price 20, BUY 10 200). At 19 coins it was still
+  active; at 20 coins it was inactive and the entitlement was cleared, and
+  dropping back to 0 coins did not restore it. With enough coins a paid single
+  charged 20 (100 → 80), and both prices stayed 20/200 across repeated single
+  and BUY 10 purchases. Wipe/Continue with an empty inventory re-armed it at
+  19 coins but not at 20+; an inventory spare blocked it. Coin income that
+  reached 21 also cleared it, and loading a save with `free_capsule_ready=true`
+  at 20 coins cleared it instead of banking it. Save/load still worked
+  (`CASaveData.VERSION` remains 3).
 - A scripted run confirmed:
-  - **BUY 10** spent 220 coins and set 10 capsules **ready** (bought 10,
+  - **BUY 10** spent 200 coins and set 10 capsules **ready** (bought 10,
     inventory still 0); a second buy was ignored; **OPEN 10 CAPSULES** added all
     ten to the inventory and listed them **best-first** (sample: Lv4, Lv4, Lv4,
     Lv2...), with the top row marked **BEST**;
