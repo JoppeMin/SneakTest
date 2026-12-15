@@ -601,6 +601,32 @@ knockback), enemy scaling/types, money multiplier, caps.
 ## Validation
 
 - Headless `godot --headless --path . --quit` loads with no script errors.
+- **Balance retune (current build, headless):**
+  - Enemy scaling relaxed in `CAConfig.ENEMIES`: `hp_growth` 1.10 → 1.07,
+    `damage_growth` 1.12 → 1.09, `spawn_interval_min` 0.35 → 0.50,
+    `spawn_count_every` 7 → 10.
+  - Skill tree re-priced from **6,170** to **9,110** coins: level-4 nodes ×1.5
+    and level-5 nodes ×2 (party 50/120/250/750; coin and attack
+    40/80/160/480/1,280; pickup 30/60/120/360/960), move discounted
+    (30/60/120/360/960), conditionals Orcish fury 300, Dwarven resilience 250,
+    Elven tempo 150, Human stride 100.
+  - Run-to-death probes of the real simulation (fast-forwarded at 1/30 s;
+    keys = levels cleared before the wipe, 2–3 seeds): mixed Lv5 party 16, 16
+    with no tree and 14, 16 with the flat tree; Lv5 party with 3 orcs 17, 16,
+    16 with Orcish fury vs 10, 13 without; Lv8 ★1 3-orc party 17, 16; Lv14 ★2
+    with the full tree 17, 16; Lv18 ★3 with the full tree 16, 17, 17; solo
+    Lv1 3, 3; duo Lv2 4, 6; trio Lv3 13, 9; 3-elf party 15, 16 with Elven
+    tempo vs 14, 15 without; 3-human 13, 15 vs 15, 15; 3-dwarf 17, 16, 17, 16
+    vs 15, 11, 16, 15 (4 seeds).
+  - Modelled coins for clearing levels 1→N in one run without the coin tree:
+    L10 ≈ 3,670, L12 ≈ 6,220, L14 ≈ 9,330, L16 ≈ 13,290 — the 9,110-coin tree
+    is affordable around a level-14/15 clear.
+  - Known limit after the retune: the wipe is still a spawn-flood wall at
+    level 16–17 (wave 48–52). Every competent five-hero party reaches it, and
+    starting level/stars/full tree do not move it (Lv5 and Lv18 ★3 both clear
+    16–17), so level/star investment buys income, not depth. The next lever is
+    bounding the per-spawn count so the wall is set by survival instead of the
+    spawn rate.
 - **Invisible-grid skill tree (current build, headless):**
   - `CAConfig.SKILL_GRID` holds 28 nodes in 9 effect lines, total cost
     **9,110**; `CAConfig.validate_skill_grid()` reports no problems, every

@@ -363,18 +363,18 @@ const ENEMIES := {
 	"first_spawn_delay": 2.5,
 
 	"base_hp": 28.0,
-	"hp_growth": 1.10,
+	"hp_growth": 1.07,
 	"base_damage": 7.0,
-	"damage_growth": 1.12,
+	"damage_growth": 1.09,
 	"base_speed": 34.0,
 	"speed_growth": 1.012,
 	"base_coin": 2.0,
 	"coin_growth": 1.30,
 
 	"base_spawn_interval": 2.0,
-	"spawn_interval_min": 0.35,
+	"spawn_interval_min": 0.50,
 	"spawn_interval_decay": 0.12,
-	"spawn_count_every": 7,
+	"spawn_count_every": 10,
 	"max_active": 220,
 
 	"attack_range": 30.0,
