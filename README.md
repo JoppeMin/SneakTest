@@ -924,7 +924,7 @@ top bar, modal skill tree or flat arena describe previous layouts.
     fallbacks/clamps; no progress was wiped. An earlier overflow case moved 2
     of 7 party members into the inventory when the cap was 5;
   - corrupt JSON fell back to a fresh session.
-- **Web build (rebuilt 2026-12-15, live background + Retreat):**
+- **Web build (rebuilt 2026-12-15, live background + Retreat + enemy approach):**
   - served `docs/` locally and loaded it in headless Edge at a 1280×900 viewport;
     the empty-state flow worked: **OPEN CAPSULES** → **FREE CAPSULE** → **OPEN
     CAPSULE** → **Add to party** → Battle → **START RUN** started directly with
@@ -937,4 +937,6 @@ top bar, modal skill tree or flat arena describe previous layouts.
     `user://` persistence of `state.retreat_requested`;
   - no script or asset-load errors were logged (only the headless-WebGL
     ReadPixels performance warning from screenshots).
+  - rebuilt again after the enemy-approach flock fallback and the same
+    1280×900 Edge flow passed.
 - The Web export loads (`index.wasm`/`index.pck` served, Godot boot screen).
