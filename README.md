@@ -247,7 +247,7 @@ progress bar, so availability is visible without opening the detail panel.
 ## Enemies, coins & run boosts
 
 - Enemies spawn around the moving party, just outside the camera view: grunts,
-  faster runners and tanky brutes. Wave scaling raises HP, damage, speed and
+  faster runners and tanky brutes. Hidden-wave scaling raises HP, damage, speed and
   spawn rate/count. **Every enemy drops exactly 1 coin** — the base drop no
   longer scales; the money multiplier and the tree Coin value upgrade multiply
   the amount banked.
@@ -579,16 +579,17 @@ knockback), enemy scaling/types, money multiplier, caps.
   - Clear current progress reset memory and wrote a fresh save; reloading was
     fresh;
   - a synthetic version-99 save with an unknown role/race, level 99, tier 99,
-    excessive XP, an unknown tree node, 7 party members with cap 5 and a
-    character missing tier/xp fields loaded with fallbacks/clamps; no progress
-    was wiped and 2 overflow heroes moved to the inventory;
+    excessive XP, an unknown tree node and over-cap values loaded with
+    fallbacks/clamps; no progress was wiped. An earlier overflow case moved 2
+    of 7 party members into the inventory when the cap was 5;
   - corrupt JSON fell back to a fresh session.
-- **Web build (rebuilt 2026-12-14):**
-  - served `docs/` locally and loaded it in headless Edge; the Godot loader was
-    gone after ~4.7 s and the full game UI rendered;
+- **Web build (rebuilt 2026-12-15):**
+  - served `docs/` locally and loaded it in headless Edge; the game rendered
+    with the new top bar (no WAVE label);
   - clicked **Quick buy** and then the **FREE CAPSULE** button; a Warrior
-    appeared in the inventory and the machine changed to Bought 1 / Next 20;
-  - reloaded the page: Quick buy, the inventory Warrior, Bought 1 and the next
-    price were all restored (IndexedDB-backed `user://` persistence works in
-    the Web build).
+    appeared in the inventory with `XP 0 / 29` and the machine changed to
+    Bought 1 / Next 20;
+  - reloaded the page: **Progress loaded.**, Quick buy, the inventory Warrior,
+    Bought 1 and next price 20 were all restored (IndexedDB-backed `user://`
+    persistence works in the Web build).
 - The Web export loads (`index.wasm`/`index.pck` served, Godot boot screen).
