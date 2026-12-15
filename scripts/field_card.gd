@@ -21,10 +21,10 @@ func _init(p_game = null, p_fighter: CAFighter = null) -> void:
 	custom_minimum_size = Vector2(0, 152)
 	size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	mouse_filter = Control.MOUSE_FILTER_STOP
-	_card_style = CAUi.style_panel(Color(0.063, 0.086, 0.145), Color(0.145, 0.188, 0.286), 10, 0)
-	_hover_style = CAUi.style_panel(Color(0.074, 0.099, 0.169), CAUi.LINE_2, 10, 0)
-	_selected_style = CAUi.style_panel(Color(0.078, 0.106, 0.188), CAUi.ACCENT, 10, 0)
-	_empty_style = CAUi.style_panel(Color(0.06, 0.08, 0.13, 0.55), Color(0.2, 0.25, 0.36, 0.7), 10, 0)
+	_card_style = CAUi.style_panel(CAUi.PANEL, CAUi.LINE, 18, 0)
+	_hover_style = CAUi.style_panel(CAUi.PANEL_2, CAUi.LINE_2, 18, 0)
+	_selected_style = CAUi.style_panel(Color(0.086, 0.145, 0.172), CAUi.ACCENT, 18, 0)
+	_empty_style = CAUi.style_panel(Color(0.06, 0.08, 0.13, 0.55), Color(0.2, 0.25, 0.36, 0.7), 18, 0)
 	_update_cursor()
 
 

@@ -26,7 +26,7 @@ func _process(delta: float) -> void:
 
 func _draw() -> void:
 	var center := size * 0.5
-	var h := minf(size.y * 0.76, 118.0)
+	var h := minf(size.y * 0.76, 180.0)
 	var w := h * 0.62
 	var shake := sin(_t * 26.0) * 2.0 if capsule_ready else 0.0
 	var rect := Rect2(center - Vector2(w * 0.5, h * 0.5) + Vector2(shake, 0.0), Vector2(w, h))

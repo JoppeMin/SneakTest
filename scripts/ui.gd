@@ -3,18 +3,18 @@ extends RefCounted
 
 ## Shared colours, theme and drawing helpers.
 
-const BG := Color(0.027, 0.039, 0.071)
-const PANEL := Color(0.063, 0.086, 0.145)
-const PANEL_2 := Color(0.086, 0.114, 0.188)
-const LINE := Color(0.145, 0.188, 0.286)
-const LINE_2 := Color(0.204, 0.255, 0.373)
-const TEXT := Color(0.914, 0.929, 1.0)
-const MUTED := Color(0.553, 0.596, 0.733)
-const ACCENT := Color(0.486, 0.549, 1.0)
-const GOLD := Color(1.0, 0.831, 0.369)
-const GREEN := Color(0.361, 0.949, 0.659)
-const RED := Color(1.0, 0.42, 0.42)
-const STAR_EMPTY := Color(0.24, 0.29, 0.42)
+const BG := Color(0.032, 0.043, 0.078)
+const PANEL := Color(0.070, 0.094, 0.149)
+const PANEL_2 := Color(0.096, 0.126, 0.196)
+const LINE := Color(0.165, 0.212, 0.318)
+const LINE_2 := Color(0.244, 0.302, 0.431)
+const TEXT := Color(0.953, 0.965, 0.992)
+const MUTED := Color(0.624, 0.675, 0.804)
+const ACCENT := Color(0.357, 0.914, 0.792)
+const GOLD := Color(1.0, 0.812, 0.388)
+const GREEN := Color(0.431, 0.949, 0.694)
+const RED := Color(1.0, 0.471, 0.525)
+const STAR_EMPTY := Color(0.286, 0.337, 0.475)
 
 
 static func make_theme() -> Theme:
@@ -25,24 +25,28 @@ static func make_theme() -> Theme:
 	panel.bg_color = PANEL
 	panel.border_color = LINE
 	panel.set_border_width_all(1)
-	panel.set_corner_radius_all(14)
-	panel.set_content_margin_all(12)
+	panel.set_corner_radius_all(18)
+	panel.set_content_margin_all(14)
+	panel.shadow_color = Color(0.0, 0.0, 0.0, 0.24)
+	panel.shadow_size = 10
+	panel.shadow_offset = Vector2(0.0, 4.0)
 	theme.set_stylebox("panel", "PanelContainer", panel)
 
 	var normal := StyleBoxFlat.new()
 	normal.bg_color = PANEL_2
 	normal.border_color = LINE_2
 	normal.set_border_width_all(1)
-	normal.set_corner_radius_all(9)
-	normal.set_content_margin_all(8)
+	normal.set_corner_radius_all(14)
+	normal.set_content_margin_all(10)
 
 	var hover: StyleBoxFlat = normal.duplicate()
-	hover.bg_color = Color(0.125, 0.165, 0.267)
+	hover.bg_color = Color(0.128, 0.172, 0.264)
+	hover.border_color = Color(0.32, 0.43, 0.58)
 	var pressed: StyleBoxFlat = normal.duplicate()
-	pressed.bg_color = Color(0.165, 0.208, 0.337)
+	pressed.bg_color = Color(0.166, 0.224, 0.329)
 	var disabled: StyleBoxFlat = normal.duplicate()
-	disabled.bg_color = Color(0.078, 0.102, 0.165)
-	disabled.border_color = Color(0.118, 0.153, 0.235)
+	disabled.bg_color = Color(0.072, 0.095, 0.145)
+	disabled.border_color = Color(0.122, 0.160, 0.237)
 
 	theme.set_stylebox("normal", "Button", normal)
 	theme.set_stylebox("hover", "Button", hover)
@@ -51,9 +55,10 @@ static func make_theme() -> Theme:
 	theme.set_color("font_color", "Button", TEXT)
 	theme.set_color("font_hover_color", "Button", TEXT)
 	theme.set_color("font_pressed_color", "Button", TEXT)
-	theme.set_color("font_disabled_color", "Button", Color(0.55, 0.60, 0.72))
+	theme.set_color("font_disabled_color", "Button", Color(0.49, 0.55, 0.69))
 	theme.set_color("font_color", "Label", TEXT)
 	theme.set_color("font_color", "CheckButton", TEXT)
+	theme.set_color("font_color", "CheckBox", TEXT)
 	theme.set_constant("separation", "HBoxContainer", 8)
 	theme.set_constant("separation", "VBoxContainer", 8)
 	return theme

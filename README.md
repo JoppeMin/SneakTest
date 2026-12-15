@@ -1,10 +1,12 @@
 # Capsule Arena — Godot edition
 
-An endless 2D top-down autobattler / incremental game, rewritten in **Godot
-4.7.2** (2D, GL Compatibility). Simple shapes and procedural UI are used as
-placeholder art.
+An endless autobattler / incremental game with a tilted **2.5D** presentation,
+rewritten in **Godot 4.7.2** (2D, GL Compatibility). Gameplay runs on a flat XY
+plane; the arena view projects it into a Don't Starve-style tilted field with
+upright sprites, ground shadows and depth sorting. Simple shapes and procedural
+UI are used as placeholder art.
 
-![Free first capsule](preview_start.png)
+![Battle tab: empty CAMP arena](preview_start.png)
 
 ## Run it
 
@@ -54,7 +56,7 @@ in CI instead, replace the artifact step with a Godot setup + export step.
 
 ## The loop
 
-1. **PREP** — start with **0 coins** and a **party limit of 1**. At a fresh
+1. **PREP (CAMP)** — start with **0 coins** and a **party limit of 1**. At a fresh
    game or after a wipe/Continue, a free capsule is offered only while your
    inventory is empty and your coins are below the flat single-capsule price
    (20); the buy button turns **gold** when it is. If you can already afford
@@ -63,10 +65,10 @@ in CI instead, replace the artifact step with a Godot setup + export step.
    duplicates into higher **star tiers**, then **START RUN**. Characters gain
    levels through XP while fielded. The **skill tree** is the coin sink for
    extra party slots and permanent upgrades: it is an invisible 11 × 11 grid
-   where only the centre node is available at first. The panel sizes itself
-   around the revealed nodes, shows the next hidden ring as inert `?` cells,
-   and buying a node reveals the upgrades next to it.
-2. **RUNNING** — the flock roams and fights on its own. Capsules stay on sale
+   where only the centre node is available at first. The Upgrades tab panel
+   sizes itself around the revealed nodes, shows the next hidden ring as inert
+   `?` cells, and buying a node reveals the upgrades next to it.
+2. **RUNNING (BATTLE)** — the flock roams and fights on its own. Capsules stay on sale
    (single or **10×**), but mid-run pulls go to the **inventory** — adding to
    the party is prep-only. Enemies drop coins and rare run boosts; the flock
    bends to collect them. Each level has a finite spawn phase (3 hidden wave
@@ -76,7 +78,7 @@ in CI instead, replace the artifact step with a Godot setup + export step.
    fielded characters to the inventory and end/reset the run) or **Keep going**
    (next level, faster scaling and a higher money multiplier). Wave numbers
    are not shown on the HUD.
-3. **RUN OVER** — death is permanent: a fallen character is gone, and there is
+3. **RUN OVER (RUN ENDED)** — death is permanent: a fallen character is gone, and there is
    no revive. When the party is empty the run ends, spawning stops, and the
    **unfielded inventory** remains. A wipe is the only way to lose fielded
    characters; extraction is the safe exit.
@@ -85,7 +87,38 @@ in CI instead, replace the artifact step with a Godot setup + export step.
 
 > There is no auto-buy and no auto-merge. The only automation is **Quick buy**.
 
-![Prep: party of 5, level colours, bulk rolls](preview_prep.png)
+![Squad tab: party, inventory and hero detail](preview_prep.png)
+
+## Interface & view
+
+The HUD is built for a casual/idle loop: a slim integrated top bar and four
+bottom tabs, with the arena filling the **Battle** tab instead of sitting beside
+permanent management panels.
+
+- **Top HUD** — brand, phase chip, **COINS**, **COIN BONUS**, **BEST** and
+  Settings. The phase chip reads **CAMP** for prep, **BATTLE** for a regular run,
+  **TO THE DEATH** for a death run and **RUN ENDED** after a wipe. Short action
+  messages are transient toasts rather than a permanently filled status strip.
+- **Battle** (default tab) — the full-bleed 2.5D arena. With no fielded party it
+  shows one clear call to action for Capsules (or Squad); once a party exists, a
+  large **START RUN** button sits at the bottom. During a run a compact
+  top-left chip shows **LEVEL**, **KILLS**, **PARTY**, level progress and the
+  current objective. Switching tabs never pauses the run.
+- **Squad** — party cards, stacked inventory and a hero detail panel; the
+  add/move/merge buttons act on the selected hero. The header shows party size
+  and XP gain.
+- **Capsules** — the summon machine, **BUY** / **BUY 10** / **OPEN** actions,
+  Quick buy, odds and the free-capsule rule.
+- **Upgrades** — the permanent skill grid as a tab rather than a modal.
+  **BACK TO BATTLE** or **Esc** returns to the arena.
+
+The arena is still simulated in flat XY, but rendered in 2.5D: a mild
+perspective projection tilts the ground plane, upright billboard sprites stand
+on it with ground shadows, and entities are y-sorted. Click/tap positions are
+converted back through the inverse projection, and fighter selection tests the
+visible upright avatar rather than only its ground footprint. Coins fly to the
+global COINS chip and Quick buy rewards are a global popup, so both work from
+any tab.
 
 ## Money multiplier
 
@@ -95,7 +128,7 @@ Every new **best wave** adds **+6% permanent coin income**:
 money multiplier = 1 + best_wave * 0.06
 ```
 
-It is shown in the top bar and in the run-over summary, and it applies to every
+It is shown in the top HUD and in the run-over summary, and it applies to every
 coin drop. Wave numbers are hidden from the HUD; **BEST** shows the best level
 cleared, while the multiplier itself is driven by the internal best wave. Each
 level's spawn phase is 3 hidden waves of 18 s, and higher levels keep scaling
@@ -120,7 +153,7 @@ After that, characters **gain XP by fighting**. Every living member of the
 party gets **1 XP for every enemy the party kills**, before the party-size
 modifier. **Each party member reduces XP gain by 10%**, so 1 hero earns 90%,
 2 earn 80%, 3 earn 70%, 4 earn 60% and a full party of 5 earns **50%**. XP is
-fractional and displayed to one decimal when needed; the party panel header
+fractional and displayed to one decimal when needed; the Squad tab header
 shows the current **XP gain %**. The next level costs
 `round(29 × 1.2 ^ (level − 1))` XP (29, 35, 42, 50, ...). A solo Lv1 hero
 reaches Lv2 after about 33 kills (one level-1 clear has 29 enemies); a 5-hero
@@ -146,16 +179,16 @@ entitlement is forfeited rather than banked, and any paid single purchase or
 all to the inventory. The single capsule keeps its detail card with Add to party
 / Move to inventory.
 
-When coins are short, the capsule panel's price line replaces `Next 20` with the
+When coins are short, the Capsules tab's price line replaces `Next 20` with the
 next shortfall — for example `Need 8 more coins for a capsule.` or
 `Need 175 more coins for 10 capsules.` — and the matching BUY button tooltip
 uses the same wording. `First free` is shown while the free capsule is active.
 
-The **Quick buy** toggle in the top bar skips the ready/reward pages: a purchase
-opens immediately, its pulls go to the inventory, and a small **rewards popup**
-appears in the arena's bottom-right corner for a few seconds (sorted
-best-first). Turn it off for the full reveal. The top-bar toggle reads
-**Quick buy: On / Off** so its state is visible without hovering.
+The **Quick buy** toggle in the Capsules tab skips the ready/reward pages: a
+purchase opens immediately, its pulls go to the inventory, and a small
+**rewards popup** appears at the bottom-right of the content area on any tab for
+a few seconds (sorted best-first). Turn it off for the full reveal. The toggle
+reads **Quick buy: On / Off** so its state is visible without hovering.
 
 | Role | Glyph | Style |
 | --- | --- | --- |
@@ -170,16 +203,20 @@ best-first). Turn it off for the full reveal. The top-bar toggle reads
 | Orc `O` | +20% damage |
 | Dwarf `D` | +20% damage resistance |
 
-![10 capsules ready](preview_bulk_ready.png)
+![Capsules tab: 10 capsules ready](preview_bulk_ready.png)
 ![10 capsule results, best first](preview_bulk.png)
 ![Quick buy rewards popup](preview_quick.png)
 
 ## Map, camera & flocking
 
-The party lives on a **2400 × 1600** map. The arena panel is a **960 × 620**
+The party lives on a **2400 × 1600** map. The **Battle** tab renders a 2.5D
 camera window that smoothly follows the living group's centroid and clamps at
 the map edges, so the flock and the fight travel across the world instead of
-circling a fixed arena.
+circling a fixed arena. The simulation stays on flat XY; the arena view applies
+a tilted perspective (tilt 0.62, perspective 0.00018), draws world tiles and
+sparse decorative props, and billboards sprites over the ground. The visible
+window is sized by `VIEW_WIDTH`/`VIEW_HEIGHT` in `arena_view.gd`; the camera
+clamp uses `CAConfig.ARENA`.
 
 Movement is a **classic Reynolds flock**:
 
@@ -205,8 +242,8 @@ Movement is a **classic Reynolds flock**:
 
 `FLOCK`, `WORLD` and `CAMERA` in [`scripts/config.gd`](scripts/config.gd) hold
 the radii, weights, map size and follow speed. `main.gd` has `_flock()` and
-`_update_camera()`; the arena view applies the camera transform and culls to the
-visible world rectangle.
+`_update_camera()`; the arena view applies the projection, depth-sorts the
+billboards and culls to the visible world cells.
 
 ## Skills
 
@@ -244,8 +281,8 @@ progress bar, so availability is visible without opening the detail panel.
 - A fielded character merged with an inventory copy **stays on the field**.
   Merging two fielded copies creates one fielded copy; inventory + inventory
   stays in the inventory.
-- **Merge all** (top bar) previews every merge in the chain one at a time, each
-  with its own confirmation; it is PREP-only.
+- **Merge all** (Squad tab header) previews every merge in the chain one at a
+  time, each with its own confirmation; it is PREP-only.
 - The flock's speed cap is the **average** of the party's move speeds; a
   **cruise floor (60%)** keeps it from stalling when its steering forces cancel.
 
@@ -265,7 +302,7 @@ progress bar, so availability is visible without opening the detail panel.
   read **Empty slot**.
 - The detail panel keeps **Add to party / Move to inventory** buttons and a
   manual **Merge** (with the same confirmation).
-- **Merge all** (top bar) previews every matching pair as a confirmation step;
+- **Merge all** (Squad tab header) previews every matching pair as a confirmation step;
   PREP only.
 - **Buying, opening and the 10× bulk open** work in **PREP and RUNNING**;
   mid-run pulls go to the inventory. **Add to party** (capsule result) and the
@@ -290,7 +327,7 @@ progress bar, so availability is visible without opening the detail panel.
   are only collected when a character touches them.
 - **5% of enemies** also drop a run-only stat boost, collected the same way:
   `DMG +10%`, `ATK SPD +8%`, `MOVE +8%`, `CRIT +2%`, `ARMOR +5%`. The collected
-  totals appear in the **top-left RUN BOOSTS** panel in the arena. Boosts apply
+  totals appear in the **top-right RUN BOOSTS** panel in the arena. Boosts apply
   for the current run only and are cleared when it ends.
 
 ## Run levels & extraction
@@ -301,15 +338,16 @@ progress bar, so availability is visible without opening the detail panel.
   - **RUN TO THE DEATH** — the level-complete prompt is skipped; after each
     cleared level the run automatically advances to the next one and keeps
     going until the whole party is wiped out. All fielded characters are lost
-    on the wipe. The phase strip shows **TO THE DEATH**, and the mode is saved
+   on the wipe. The top phase chip shows **TO THE DEATH**, and the mode is saved
     with an active run.
   - **CANCEL** returns to prep without starting.
 - A run is split into **levels**. Each level starts with a finite **spawn
   phase** lasting `CAConfig.RUN.waves_per_level` hidden wave lengths (3 × 18 s
   by default). During that phase enemies spawn at the usual scaling rate.
-  **Wave numbers are not shown on the HUD** — the top bar shows the current
-  **LEVEL** and **BEST** (best level cleared); the internal hidden wave count
-  still drives enemy scaling and the money multiplier.
+  **Wave numbers are not shown on the HUD** — **BEST** stays in the top HUD,
+  while the in-arena run chip shows the current **LEVEL**, **KILLS** and
+  **PARTY**. The internal hidden wave count still drives enemy scaling and the
+  money multiplier.
 - When the spawn phase ends, spawning **stops**. The level stays active until
   **every living enemy is dead**. Once the last enemy is killed, a **5-second
   pickup window** (`CAConfig.RUN.clear_delay`) runs with no enemies and no
@@ -344,8 +382,8 @@ progress bar, so availability is visible without opening the detail panel.
   capsule again only while coins are below 20; if you can afford one, no free
   capsule is granted. If any inventory spares remain, the normal price applies.
 
-![Skill tree](preview_tree.png)
-![Running](preview.png)
+![Upgrades tab: full skill grid](preview_tree.png)
+![Battle tab: a run in progress](preview.png)
 ![Capsule result](preview_capsule.png)
 ![Run over](preview_gameover.png)
 
@@ -355,11 +393,11 @@ The skill tree is a fixed **11 × 11 grid** of **28 upgrade nodes** that is
 mostly invisible. Only the **centre** node (**Party size I**, 50 coins) is
 available at first. Buying a node permanently **reveals** the nodes on its four
 orthogonally adjacent cells, and revealed nodes stay visible forever, so the
-tree is discovered by buying. Empty cells are never drawn. Valid cells one step
-beyond the revealed frontier are drawn as non-interactive `?` cells, and the
-grid area and modal size themselves around what is shown: compact at first,
-growing to the full **594 × 594** grid (panel **882 × 748**) for the complete
-tree. The hint reads `Buy the centre upgrade to reveal its neighbours.` until
+  tree is discovered by buying. Empty cells are never drawn. Valid cells one step
+  beyond the revealed frontier are drawn as non-interactive `?` cells, and the
+  grid area and panel size themselves around what is shown: compact at first,
+  growing to the full **550 × 550** grid (panel **842 × 715**) for the complete
+  tree. The hint reads `Buy the centre upgrade to reveal its neighbours.` until
 the centre is owned, then `Select an upgrade to inspect it.`; both add
 `? = not revealed yet.` The layout, effects and costs live in
 `CAConfig.SKILL_GRID`; the whole tree costs **9,110 coins**.
@@ -370,9 +408,9 @@ The move line is discounted (30 / 60 / 120 / 360 / 960) because it only buys
 quality of life. The four race conditionals have individual prices — Orcish
 fury 300, Dwarven resilience 250, Elven tempo 150, Human stride 100.
 
-Open **Skill tree** in the top bar during PREP or mid-run. Upgrades are permanent
-for the session and bought with coins; **Settings → Clear current progress**
-clears them.
+Open the **Upgrades** tab during CAMP or mid-run. Upgrades are permanent for the
+session and bought with coins; **Settings → Clear current progress** clears
+them.
 
 | Effect line | Grid | Levels | Effect | Costs |
 | --- | --- | --- | --- | --- |
@@ -438,14 +476,16 @@ that is never drawn.
 - The tree can be opened **at any time, including mid-run**; purchases apply
   immediately while the run continues behind the overlay. Owned nodes are
   saved (see below), and **Settings → Clear current progress** clears them.
-- **Overlays never pause the game.** While a run is live, the Skill Tree,
-  single capsule result and 10× results show a gold **● RUNNING** line and the
-  fight keeps advancing behind them. Only the Level Complete prompt (Regular
-  Run) waits for the party to be extracted or kept going.
-- **Esc**, or clicking outside an overlay, closes the **Skill Tree**, **10×
-  results**, **Start Run** chooser and **Merge** confirmation. The single
-  capsule result, Level Complete and Run Over still need an explicit button
-  choice; Esc does nothing there. The close/cancel buttons show the Esc prompt.
+- **Tabs and overlays never pause the game.** While a run is live, the
+  **Upgrades** tab, single capsule result and 10× results show a gold
+  **● RUNNING** line and the fight keeps advancing behind them. Only the Level
+  Complete prompt (Regular Run) waits for the party to be extracted or kept
+  going.
+- **Esc**, or clicking outside an overlay, closes the **10× results**,
+  **Start Run** chooser and **Merge** confirmation. **Esc** also returns from
+  the **Upgrades** tab to Battle. The single capsule result, Level Complete and
+  Run Over still need an explicit button choice; Esc does nothing there. The
+  close/cancel buttons show the Esc prompt.
 
 ## Saving & settings
 
@@ -457,7 +497,7 @@ that is never drawn.
   browser's IndexedDB** for that site/origin, so progress survives reloads and
   refreshes. Clearing site data clears it.
 - If browser storage is blocked (for example private browsing or a blocked
-  storage permission), the status bar shows **“Browser storage unavailable —
+  storage permission), the toast shows **“Browser storage unavailable —
   progress will not persist.”**
 - Saved state includes coins (including coins still flying to the counter),
   best level + best wave / money multiplier, capsule purchases and stock, a
@@ -587,7 +627,7 @@ knockback), enemy scaling/types, money multiplier, caps.
 | [scripts/enemy.gd](scripts/enemy.gd) | Enemy data (incl. knockback) |
 | [scripts/skill.gd](scripts/skill.gd) | Skill base class |
 | [scripts/skills.gd](scripts/skills.gd) | All six skills |
-| [scripts/arena_view.gd](scripts/arena_view.gd) | Camera/world, coins/boosts, world-to-screen conversion, run-boost panel, clicks |
+| [scripts/arena_view.gd](scripts/arena_view.gd) | 2.5D projection, ground/props, billboard sprites, coins/boosts, world-to-screen conversion, run-boost panel, clicks |
 | [scripts/coin_fly_layer.gd](scripts/coin_fly_layer.gd) | Full-screen coin-flight overlay drawn on top of the UI |
 | [scripts/ui.gd](scripts/ui.gd) | Theme, level colours, drawing helpers |
 | [scripts/avatar.gd](scripts/avatar.gd) | Role/race avatar control |
@@ -600,7 +640,29 @@ knockback), enemy scaling/types, money multiplier, caps.
 
 ## Validation
 
+Entries below are a running build log; labels such as “current build” refer to
+the build in which that check was made. Earlier UI checks that mention the old
+top bar, modal skill tree or flat arena describe previous layouts.
+
 - Headless `godot --headless --path . --quit` loads with no script errors.
+- **Tabbed HUD and 2.5D arena (current build):**
+  - Headless flow checks pass end to end: a new session opens on Battle; the
+    empty-state hint click opens Capsules; a free capsule can be bought, opened,
+    revealed and added straight to the party; Start Run opens the mode chooser;
+    switching tabs during a live run leaves it RUNNING; Quick buy adds straight
+    to inventory and its global reward popup stays visible on the Capsules tab;
+    Upgrades opens the tree with live state, and Esc returns to Battle; a level
+    prompt shown while on Capsules resumes with Keep going; Clear progress
+    returns to Battle with empty pages; the phase chip reads **TO THE DEATH**
+    for a death run and **RUN ENDED** plus the run-over overlay after a wipe.
+  - The tilted projection round-trips forward/inverse clicks with maximum error
+    0.000000 on four sample points. Clicking the visible upright avatar selected
+    the expected fighter, and clicking the central empty-state hint opened
+    Capsules.
+  - Windowed 1280×900 captures of all four tabs (and the
+    result/bulk/quick/run-over overlays) show no clipped cards. The complete
+    11×11 Upgrades grid measured **550×550** in an **842×715** panel. The README
+    preview PNGs were regenerated from the new UI.
 - **Balance retune (current build, headless):**
   - Enemy scaling relaxed in `CAConfig.ENEMIES`: `hp_growth` 1.10 → 1.07,
     `damage_growth` 1.12 → 1.09, `spawn_interval_min` 0.35 → 0.50,

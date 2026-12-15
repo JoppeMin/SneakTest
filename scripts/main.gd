@@ -10,7 +10,7 @@ extends Control
 enum State { PREP, RUNNING, GAMEOVER }
 
 const MAX_FIELD := 5
-const TREE_CELL := 54
+const TREE_CELL := 50
 const TREE_DIRS := [Vector2i(1, 0), Vector2i(-1, 0), Vector2i(0, 1), Vector2i(0, -1)]
 
 # --- run / meta state -------------------------------------------------------
@@ -82,6 +82,15 @@ var save_timer := 0.0
 # --- UI references ----------------------------------------------------------
 var arena: CAArenaView
 var capsule_visual: CACapsuleVisual
+var page_stack: Control
+var tab_pages := {}
+var tab_buttons := {}
+var current_tab := "battle"
+var phase_panel: PanelContainer
+var battle_hud: PanelContainer
+var run_progress: ProgressBar
+var lbl_run_goal: Label
+var status_panel: PanelContainer
 var field_box: HBoxContainer
 var inv_box: VBoxContainer
 var field_cards: Array[CAFieldCard] = []
@@ -119,7 +128,6 @@ var lbl_kills: Label
 var lbl_team: Label
 var lbl_money: Label
 var lbl_best: Label
-var stat_boxes := {}
 var lbl_phase: Label
 var lbl_status: Label
 var lbl_field_count: Label
@@ -219,14 +227,20 @@ func _dismiss_active_overlay() -> bool:
 	if merge_overlay != null and merge_overlay.visible:
 		_on_merge_cancel()
 		return true
-	if tree_overlay != null and tree_overlay.visible:
-		_on_close_tree()
-		return true
 	if bulk_overlay != null and bulk_overlay.visible:
 		_on_bulk_continue()
 		return true
 	if run_mode_overlay != null and run_mode_overlay.visible:
 		_on_cancel_run_mode()
+		return true
+	if gameover_overlay != null and gameover_overlay.visible:
+		return false
+	if result_overlay != null and result_overlay.visible:
+		return false
+	if level_overlay != null and level_overlay.visible:
+		return false
+	if current_tab == "upgrades":
+		_on_close_tree()
 		return true
 	return false
 
@@ -263,21 +277,21 @@ func _button(text: String, callback: Callable) -> Button:
 
 
 func _style_primary_button(button: Button) -> void:
-	button.add_theme_stylebox_override("normal", CAUi.style_panel(CAUi.ACCENT, CAUi.ACCENT, 9, 8))
-	button.add_theme_stylebox_override("hover", CAUi.style_panel(Color(0.58, 0.63, 1.0), Color(0.72, 0.76, 1.0), 9, 8))
-	button.add_theme_stylebox_override("pressed", CAUi.style_panel(Color(0.39, 0.45, 0.9), CAUi.ACCENT, 9, 8))
-	button.add_theme_color_override("font_color", Color(0.04, 0.05, 0.1))
-	button.add_theme_color_override("font_hover_color", Color(0.04, 0.05, 0.1))
-	button.add_theme_color_override("font_pressed_color", Color(0.04, 0.05, 0.1))
+	button.add_theme_stylebox_override("normal", CAUi.style_panel(CAUi.ACCENT, CAUi.ACCENT, 16, 12))
+	button.add_theme_stylebox_override("hover", CAUi.style_panel(Color(0.44, 0.97, 0.85), Color(0.70, 1.0, 0.93), 16, 12))
+	button.add_theme_stylebox_override("pressed", CAUi.style_panel(Color(0.28, 0.75, 0.65), CAUi.ACCENT, 16, 12))
+	button.add_theme_color_override("font_color", Color(0.025, 0.075, 0.065))
+	button.add_theme_color_override("font_hover_color", Color(0.025, 0.075, 0.065))
+	button.add_theme_color_override("font_pressed_color", Color(0.025, 0.075, 0.065))
 
 
 func _style_danger_button(button: Button) -> void:
-	button.add_theme_stylebox_override("normal", CAUi.style_panel(Color(0.18, 0.08, 0.10), Color(0.48, 0.20, 0.24), 9, 8))
-	button.add_theme_stylebox_override("hover", CAUi.style_panel(Color(0.28, 0.10, 0.13), CAUi.RED, 9, 8))
-	button.add_theme_stylebox_override("pressed", CAUi.style_panel(Color(0.36, 0.11, 0.15), CAUi.RED, 9, 8))
-	button.add_theme_color_override("font_color", Color(1.0, 0.82, 0.82))
-	button.add_theme_color_override("font_hover_color", Color(1.0, 0.92, 0.92))
-	button.add_theme_color_override("font_pressed_color", Color(1.0, 0.92, 0.92))
+	button.add_theme_stylebox_override("normal", CAUi.style_panel(Color(0.20, 0.09, 0.12), Color(0.52, 0.21, 0.27), 16, 12))
+	button.add_theme_stylebox_override("hover", CAUi.style_panel(Color(0.29, 0.11, 0.15), CAUi.RED, 16, 12))
+	button.add_theme_stylebox_override("pressed", CAUi.style_panel(Color(0.37, 0.12, 0.17), CAUi.RED, 16, 12))
+	button.add_theme_color_override("font_color", Color(1.0, 0.83, 0.84))
+	button.add_theme_color_override("font_hover_color", Color(1.0, 0.94, 0.94))
+	button.add_theme_color_override("font_pressed_color", Color(1.0, 0.94, 0.94))
 
 
 func _add_run_mode_option(parent: HBoxContainer, title: String, caption: String, caption_color: Color, danger: bool, tooltip: String, callback: Callable) -> Button:
@@ -300,113 +314,233 @@ func _add_run_mode_option(parent: HBoxContainer, title: String, caption: String,
 	return button
 
 
-func _make_stat(parent: HBoxContainer, caption: String) -> Label:
-	var box := VBoxContainer.new()
-	box.add_theme_constant_override("separation", 0)
-	box.mouse_filter = Control.MOUSE_FILTER_PASS
-	box.add_child(_label(caption, 10, CAUi.MUTED))
-	var value := _label("0", 18, CAUi.TEXT)
-	box.add_child(value)
-	parent.add_child(box)
-	stat_boxes[caption] = box
-	return value
-
-
 func _build_ui() -> void:
+	_build_background()
 	var margin := MarginContainer.new()
 	margin.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	margin.add_theme_constant_override("margin_left", 14)
-	margin.add_theme_constant_override("margin_right", 14)
-	margin.add_theme_constant_override("margin_top", 14)
-	margin.add_theme_constant_override("margin_bottom", 14)
+	margin.add_theme_constant_override("margin_left", 12)
+	margin.add_theme_constant_override("margin_right", 12)
+	margin.add_theme_constant_override("margin_top", 12)
+	margin.add_theme_constant_override("margin_bottom", 12)
 	add_child(margin)
 
 	var root_box := VBoxContainer.new()
 	root_box.add_theme_constant_override("separation", 8)
 	margin.add_child(root_box)
 
-	# ---- top bar ----------------------------------------------------------
-	var top_panel := PanelContainer.new()
-	root_box.add_child(top_panel)
-	var top_h := HBoxContainer.new()
-	top_h.add_theme_constant_override("separation", 16)
-	top_panel.add_child(top_h)
+	_build_top_hud(root_box)
 
-	var brand_box := HBoxContainer.new()
-	brand_box.add_theme_constant_override("separation", 4)
-	brand_box.add_child(_label("CAPSULE", 20, CAUi.TEXT))
-	brand_box.add_child(_label("ARENA", 20, CAUi.ACCENT))
-	top_h.add_child(brand_box)
+	page_stack = Control.new()
+	page_stack.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	page_stack.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	page_stack.clip_contents = true
+	root_box.add_child(page_stack)
+
+	_build_battle_page()
+	_build_squad_page()
+	_build_capsules_page()
+	_build_tree_page()
+	_build_quick_popup(page_stack)
+	_build_status_toast(page_stack)
+	_build_bottom_nav(root_box)
+	_build_overlays()
+	_select_tab("battle", false)
+
+
+func _build_background() -> void:
+	var gradient := Gradient.new()
+	gradient.offsets = PackedFloat32Array([0.0, 0.55, 1.0])
+	gradient.colors = PackedColorArray([
+		Color(0.024, 0.035, 0.073),
+		Color(0.038, 0.058, 0.101),
+		Color(0.066, 0.047, 0.094),
+	])
+	var texture := GradientTexture2D.new()
+	texture.gradient = gradient
+	texture.width = 64
+	texture.height = 64
+	texture.fill = GradientTexture2D.FILL_LINEAR
+	texture.fill_from = Vector2(0.0, 0.0)
+	texture.fill_to = Vector2(1.0, 1.0)
+	var backdrop := TextureRect.new()
+	backdrop.texture = texture
+	backdrop.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	backdrop.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	backdrop.stretch_mode = TextureRect.STRETCH_SCALE
+	backdrop.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	add_child(backdrop)
+
+
+func _build_top_hud(parent: VBoxContainer) -> void:
+	var bar := PanelContainer.new()
+	bar.add_theme_stylebox_override("panel", CAUi.style_panel(Color(0.047, 0.067, 0.107, 0.95), Color(0.20, 0.28, 0.385, 0.86), 24, 8))
+	parent.add_child(bar)
+
+	var row := HBoxContainer.new()
+	row.add_theme_constant_override("separation", 10)
+	bar.add_child(row)
+
+	var brand := HBoxContainer.new()
+	brand.add_theme_constant_override("separation", 4)
+	row.add_child(brand)
+	brand.add_child(_label("CAPSULE", 21, CAUi.TEXT))
+	brand.add_child(_label("ARENA", 21, CAUi.ACCENT))
+
+	lbl_phase = _label("CAMP", 11, CAUi.ACCENT)
+	lbl_phase.tooltip_text = "CAMP is preparation. BATTLE means a run is live."
+	phase_panel = PanelContainer.new()
+	phase_panel.add_theme_stylebox_override("panel", CAUi.style_panel(Color(0.060, 0.100, 0.118, 0.95), Color(0.23, 0.45, 0.42, 0.88), 12, 6))
+	phase_panel.tooltip_text = "CAMP is preparation. BATTLE means a run is live."
+	phase_panel.add_child(lbl_phase)
+	row.add_child(phase_panel)
 
 	var spacer := Control.new()
 	spacer.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	top_h.add_child(spacer)
+	row.add_child(spacer)
 
-	var stats := HBoxContainer.new()
-	stats.add_theme_constant_override("separation", 18)
-	lbl_coins = _make_stat(stats, "COINS")
-	lbl_level = _make_stat(stats, "LEVEL")
-	lbl_kills = _make_stat(stats, "KILLS")
-	lbl_team = _make_stat(stats, "PARTY")
-	lbl_money = _make_stat(stats, "COIN MULT")
-	lbl_best = _make_stat(stats, "BEST")
-	stat_boxes["COINS"].tooltip_text = "Coins available to spend."
-	stat_boxes["LEVEL"].tooltip_text = "Level of the current run."
-	stat_boxes["KILLS"].tooltip_text = "Enemies defeated in this run."
-	stat_boxes["PARTY"].tooltip_text = "Fielded characters / party limit."
-	stat_boxes["COIN MULT"].tooltip_text = "Multiplies every coin pickup. Rises with each new best wave (each level has 3 hidden waves)."
-	stat_boxes["BEST"].tooltip_text = "Highest level cleared so far."
-	top_h.add_child(stats)
-
-	btn_merge_all = _button("Merge all", _on_merge_all)
-	top_h.add_child(btn_merge_all)
-
-	btn_tree = _button("Skill tree", _on_skill_tree_pressed)
-	btn_tree.tooltip_text = "Spend coins on permanent upgrades."
-	top_h.add_child(btn_tree)
-
-	quick_buy_check = CheckButton.new()
-	quick_buy_check.button_pressed = quick_buy
-	quick_buy_check.toggled.connect(_on_quick_buy_toggled)
-	_update_quick_buy_label()
-	top_h.add_child(quick_buy_check)
+	var chips := HBoxContainer.new()
+	chips.add_theme_constant_override("separation", 7)
+	row.add_child(chips)
+	lbl_coins = _make_hud_chip(chips, "COINS", "0.0", CAUi.GOLD, true, "Coins available to spend.")
+	lbl_money = _make_hud_chip(chips, "COIN BONUS", "x1.00", CAUi.ACCENT, false, "Multiplies every coin pickup. Rises as you push deeper.")
+	lbl_best = _make_hud_chip(chips, "BEST", "0", CAUi.TEXT, false, "Highest level cleared so far.")
 
 	btn_settings = MenuButton.new()
 	btn_settings.text = "Settings"
 	btn_settings.tooltip_text = "Game menu."
-	btn_settings.flat = false
-	btn_settings.add_theme_stylebox_override("normal", CAUi.style_panel(CAUi.PANEL_2, CAUi.LINE_2, 9, 8))
-	btn_settings.add_theme_stylebox_override("hover", CAUi.style_panel(Color(0.125, 0.165, 0.267), CAUi.LINE_2, 9, 8))
-	btn_settings.add_theme_stylebox_override("pressed", CAUi.style_panel(Color(0.165, 0.208, 0.337), CAUi.LINE_2, 9, 8))
+	btn_settings.add_theme_stylebox_override("normal", CAUi.style_panel(CAUi.PANEL_2, CAUi.LINE, 14, 8))
+	btn_settings.add_theme_stylebox_override("hover", CAUi.style_panel(Color(0.128, 0.172, 0.264), CAUi.LINE_2, 14, 8))
+	btn_settings.add_theme_stylebox_override("pressed", CAUi.style_panel(Color(0.166, 0.224, 0.329), CAUi.LINE_2, 14, 8))
 	btn_settings.add_theme_color_override("font_color", CAUi.TEXT)
 	btn_settings.add_theme_color_override("font_hover_color", CAUi.TEXT)
 	btn_settings.add_theme_color_override("font_pressed_color", CAUi.TEXT)
 	var settings_popup := btn_settings.get_popup()
-	settings_popup.add_theme_stylebox_override("panel", CAUi.style_panel(CAUi.PANEL_2, CAUi.LINE_2, 9, 6))
-	settings_popup.add_theme_stylebox_override("hover", CAUi.style_panel(Color(0.125, 0.165, 0.267), CAUi.ACCENT, 6, 6))
+	settings_popup.add_theme_stylebox_override("panel", CAUi.style_panel(CAUi.PANEL_2, CAUi.LINE_2, 12, 6))
+	settings_popup.add_theme_stylebox_override("hover", CAUi.style_panel(Color(0.128, 0.172, 0.264), CAUi.ACCENT, 10, 6))
 	settings_popup.add_theme_color_override("font_color", CAUi.TEXT)
 	settings_popup.add_theme_color_override("font_hover_color", CAUi.TEXT)
 	settings_popup.add_item("Clear current progress", 0)
 	settings_popup.id_pressed.connect(_on_settings_menu_pressed)
-	top_h.add_child(btn_settings)
+	row.add_child(btn_settings)
 
-	_build_status_strip(root_box)
 
-	# ---- middle: arena + side --------------------------------------------
-	var mid := HBoxContainer.new()
-	mid.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	root_box.add_child(mid)
+func _make_hud_chip(parent: HBoxContainer, caption: String, value: String, color: Color, highlight: bool, tooltip: String) -> Label:
+	var panel := PanelContainer.new()
+	panel.mouse_filter = Control.MOUSE_FILTER_PASS
+	panel.tooltip_text = tooltip
+	var bg := Color(0.119, 0.103, 0.070, 0.96) if highlight else Color(0.064, 0.088, 0.138, 0.95)
+	var border := Color(0.45, 0.35, 0.18, 0.95) if highlight else Color(0.185, 0.248, 0.345, 0.9)
+	panel.add_theme_stylebox_override("panel", CAUi.style_panel(bg, border, 14, 6))
+	var box := VBoxContainer.new()
+	box.add_theme_constant_override("separation", -2)
+	box.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	panel.add_child(box)
+	var cap_label := _label(caption, 9, CAUi.MUTED)
+	cap_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	box.add_child(cap_label)
+	var value_label := _label(value, 20 if highlight else 17, color)
+	value_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	box.add_child(value_label)
+	parent.add_child(panel)
+	return value_label
 
-	var arena_panel := PanelContainer.new()
-	arena_panel.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	arena_panel.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	mid.add_child(arena_panel)
+
+func _make_hud_small_stat(parent: HBoxContainer, caption: String) -> Label:
+	var box := VBoxContainer.new()
+	box.add_theme_constant_override("separation", -1)
+	box.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	parent.add_child(box)
+	var cap_label := _label(caption, 9, CAUi.MUTED)
+	cap_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	box.add_child(cap_label)
+	var value_label := _label("0", 20, CAUi.TEXT)
+	value_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	box.add_child(value_label)
+	return value_label
+
+
+func _make_page(id: String) -> Control:
+	var page := Control.new()
+	page.name = "Tab_" + id
+	page.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	page.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	page.visible = false
+	page_stack.add_child(page)
+	tab_pages[id] = page
+	return page
+
+
+func _build_battle_page() -> void:
+	var page := _make_page("battle")
 
 	arena = CAArenaView.new()
 	arena.game = self
 	arena.custom_minimum_size = Vector2(400, 260)
-	arena_panel.add_child(arena)
+	arena.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	page.add_child(arena)
 
+	battle_hud = PanelContainer.new()
+	battle_hud.anchor_left = 0.0
+	battle_hud.anchor_right = 0.0
+	battle_hud.anchor_top = 0.0
+	battle_hud.anchor_bottom = 0.0
+	battle_hud.offset_left = 14.0
+	battle_hud.offset_top = 14.0
+	battle_hud.offset_right = 372.0
+	battle_hud.offset_bottom = 128.0
+	battle_hud.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	battle_hud.add_theme_stylebox_override("panel", CAUi.style_panel(Color(0.040, 0.062, 0.098, 0.88), Color(0.24, 0.35, 0.43, 0.7), 16, 10))
+	battle_hud.visible = false
+	arena.add_child(battle_hud)
+	var hud_box := VBoxContainer.new()
+	hud_box.add_theme_constant_override("separation", 6)
+	hud_box.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	battle_hud.add_child(hud_box)
+	var hud_row := HBoxContainer.new()
+	hud_row.add_theme_constant_override("separation", 20)
+	hud_row.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	hud_box.add_child(hud_row)
+	lbl_level = _make_hud_small_stat(hud_row, "LEVEL")
+	lbl_kills = _make_hud_small_stat(hud_row, "KILLS")
+	lbl_team = _make_hud_small_stat(hud_row, "PARTY")
+
+	run_progress = ProgressBar.new()
+	run_progress.min_value = 0.0
+	run_progress.max_value = 1.0
+	run_progress.step = 0.001
+	run_progress.show_percentage = false
+	run_progress.custom_minimum_size = Vector2(0, 8)
+	run_progress.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	var prog_bg := CAUi.style_panel(Color(0.025, 0.038, 0.061, 0.92), Color(0.0, 0.0, 0.0, 0.0), 5, 0)
+	prog_bg.set_content_margin_all(0)
+	var prog_fill := CAUi.style_panel(CAUi.ACCENT, CAUi.ACCENT, 5, 0)
+	prog_fill.set_content_margin_all(0)
+	run_progress.add_theme_stylebox_override("background", prog_bg)
+	run_progress.add_theme_stylebox_override("fill", prog_fill)
+	hud_box.add_child(run_progress)
+
+	lbl_run_goal = _label("", 10, CAUi.MUTED)
+	lbl_run_goal.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	hud_box.add_child(lbl_run_goal)
+
+	btn_start_run = _button("START RUN", _on_start_run)
+	btn_start_run.custom_minimum_size = Vector2(260, 62)
+	btn_start_run.anchor_left = 0.5
+	btn_start_run.anchor_right = 0.5
+	btn_start_run.anchor_top = 1.0
+	btn_start_run.anchor_bottom = 1.0
+	btn_start_run.offset_left = -130.0
+	btn_start_run.offset_top = -88.0
+	btn_start_run.offset_right = 130.0
+	btn_start_run.offset_bottom = -26.0
+	btn_start_run.grow_horizontal = Control.GROW_DIRECTION_BOTH
+	btn_start_run.grow_vertical = Control.GROW_DIRECTION_BEGIN
+	btn_start_run.add_theme_font_size_override("font_size", 18)
+	_style_primary_button(btn_start_run)
+	arena.add_child(btn_start_run)
+
+
+func _build_quick_popup(parent: Control) -> void:
 	quick_popup = PanelContainer.new()
 	quick_popup.set_anchors_preset(Control.PRESET_BOTTOM_RIGHT)
 	quick_popup.offset_left = -298.0
@@ -415,7 +549,8 @@ func _build_ui() -> void:
 	quick_popup.offset_bottom = -12.0
 	quick_popup.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	quick_popup.visible = false
-	arena.add_child(quick_popup)
+	quick_popup.add_theme_stylebox_override("panel", CAUi.style_panel(Color(0.047, 0.074, 0.108, 0.96), Color(0.27, 0.41, 0.43, 0.9), 16, 10))
+	parent.add_child(quick_popup)
 	var quick_box := VBoxContainer.new()
 	quick_box.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	quick_box.add_theme_constant_override("separation", 3)
@@ -428,48 +563,61 @@ func _build_ui() -> void:
 	quick_popup_list.add_theme_constant_override("separation", 2)
 	quick_box.add_child(quick_popup_list)
 
-	var side := VBoxContainer.new()
-	side.custom_minimum_size = Vector2(336, 0)
-	side.add_theme_constant_override("separation", 8)
-	mid.add_child(side)
 
-	_build_capsule_panel(side)
-	_build_detail_panel(side)
+func _build_squad_page() -> void:
+	var page := _make_page("squad")
+	var margin := MarginContainer.new()
+	margin.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	margin.add_theme_constant_override("margin_left", 2)
+	margin.add_theme_constant_override("margin_right", 2)
+	margin.add_theme_constant_override("margin_top", 2)
+	margin.add_theme_constant_override("margin_bottom", 2)
+	page.add_child(margin)
 
-	# ---- roster ----------------------------------------------------------
-	var roster := HBoxContainer.new()
-	roster.add_theme_constant_override("separation", 10)
-	root_box.add_child(roster)
+	var row := HBoxContainer.new()
+	row.add_theme_constant_override("separation", 14)
+	margin.add_child(row)
 
-	var field_panel := PanelContainer.new()
-	field_panel.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	# Give the five dense party cards a little more width than the inventory so
-	# their 10px labels stay readable without wrapping or truncating.
-	field_panel.size_flags_stretch_ratio = 1.08
-	roster.add_child(field_panel)
-	var field_v := VBoxContainer.new()
-	field_panel.add_child(field_v)
-	var field_header := HBoxContainer.new()
-	field_v.add_child(field_header)
-	field_header.add_child(_label("PARTY", 12, CAUi.MUTED))
-	lbl_field_count = _label("0 / 10", 12, CAUi.TEXT)
-	lbl_field_count.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	lbl_field_count.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
-	field_header.add_child(lbl_field_count)
+	var left := VBoxContainer.new()
+	left.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	left.add_theme_constant_override("separation", 10)
+	row.add_child(left)
+
+	var header := HBoxContainer.new()
+	header.add_theme_constant_override("separation", 12)
+	left.add_child(header)
+	var title := _label("SQUAD", 26, CAUi.TEXT)
+	header.add_child(title)
+	var header_spacer := Control.new()
+	header_spacer.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	header.add_child(header_spacer)
+	lbl_field_count = _label("0 / 5 · XP gain 100%", 12, CAUi.MUTED)
+	header.add_child(lbl_field_count)
+	btn_merge_all = _button("Merge all", _on_merge_all)
+	header.add_child(btn_merge_all)
+
+	var party_panel := PanelContainer.new()
+	party_panel.add_theme_stylebox_override("panel", CAUi.style_panel(CAUi.PANEL, CAUi.LINE, 22, 16))
+	left.add_child(party_panel)
+	var party_v := VBoxContainer.new()
+	party_v.add_theme_constant_override("separation", 8)
+	party_panel.add_child(party_v)
+	party_v.add_child(_label("PARTY", 11, CAUi.MUTED))
 	field_box = HBoxContainer.new()
-	field_box.add_theme_constant_override("separation", 6)
+	field_box.add_theme_constant_override("separation", 8)
 	field_box.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	field_v.add_child(field_box)
+	party_v.add_child(field_box)
 
 	var inv_panel := PanelContainer.new()
-	inv_panel.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	inv_panel.size_flags_stretch_ratio = 0.92
-	roster.add_child(inv_panel)
+	inv_panel.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	inv_panel.add_theme_stylebox_override("panel", CAUi.style_panel(CAUi.PANEL, CAUi.LINE, 22, 16))
+	left.add_child(inv_panel)
 	var inv_v := VBoxContainer.new()
+	inv_v.add_theme_constant_override("separation", 8)
 	inv_panel.add_child(inv_v)
 	var inv_header := HBoxContainer.new()
 	inv_v.add_child(inv_header)
-	inv_header.add_child(_label("INVENTORY", 12, CAUi.MUTED))
+	inv_header.add_child(_label("INVENTORY", 11, CAUi.MUTED))
 	lbl_inv_count = _label("0", 12, CAUi.TEXT)
 	lbl_inv_count.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	lbl_inv_count.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
@@ -482,39 +630,62 @@ func _build_ui() -> void:
 	inv_box.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	scroll.add_child(inv_box)
 
-	_build_overlays()
+	var right := VBoxContainer.new()
+	right.custom_minimum_size = Vector2(370, 0)
+	right.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	row.add_child(right)
+	_build_detail_panel(right)
 
 
-func _build_capsule_panel(side: VBoxContainer) -> void:
+func _build_capsules_page() -> void:
+	var page := _make_page("capsules")
+	var center := CenterContainer.new()
+	center.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	page.add_child(center)
+	var row := HBoxContainer.new()
+	row.add_theme_constant_override("separation", 18)
+	center.add_child(row)
+	_build_capsule_panel(row)
+	_build_capsule_info_panel(row)
+
+
+func _build_capsule_panel(parent: Container) -> void:
 	var panel := PanelContainer.new()
-	side.add_child(panel)
+	panel.custom_minimum_size = Vector2(560, 0)
+	panel.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	panel.add_theme_stylebox_override("panel", CAUi.style_panel(CAUi.PANEL, CAUi.LINE, 24, 22))
+	parent.add_child(panel)
 	var box := VBoxContainer.new()
-	box.add_theme_constant_override("separation", 6)
+	box.add_theme_constant_override("separation", 10)
 	panel.add_child(box)
 
-	box.add_child(_label("CAPSULE MACHINE", 12, CAUi.MUTED))
+	box.add_child(_label("CAPSULES", 11, CAUi.MUTED))
+	var title := _label("Summon a new hero", 26, CAUi.TEXT)
+	box.add_child(title)
+	box.add_child(_label("New heroes go to your inventory.", 12, CAUi.MUTED))
 
 	capsule_visual = CACapsuleVisual.new()
+	capsule_visual.custom_minimum_size = Vector2(280, 200)
+	capsule_visual.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
 	box.add_child(capsule_visual)
 
-	_free_style = CAUi.style_panel(CAUi.GOLD, Color(1.0, 0.93, 0.6), 9, 8)
-	_free_hover = CAUi.style_panel(Color(1.0, 0.89, 0.5), Color(1.0, 0.96, 0.75), 9, 8)
-	_free_pressed = CAUi.style_panel(Color(0.9, 0.7, 0.28), Color(1.0, 0.93, 0.6), 9, 8)
-
-	var buy_row := HBoxContainer.new()
-	buy_row.add_theme_constant_override("separation", 6)
-	box.add_child(buy_row)
+	_free_style = CAUi.style_panel(CAUi.GOLD, Color(1.0, 0.93, 0.6), 16, 12)
+	_free_hover = CAUi.style_panel(Color(1.0, 0.89, 0.5), Color(1.0, 0.96, 0.75), 16, 12)
+	_free_pressed = CAUi.style_panel(Color(0.9, 0.7, 0.28), Color(1.0, 0.93, 0.6), 16, 12)
 
 	btn_buy = _button("BUY · 20", _on_buy_pressed)
-	btn_buy.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	buy_row.add_child(btn_buy)
+	btn_buy.custom_minimum_size = Vector2(0, 58)
+	btn_buy.add_theme_font_size_override("font_size", 17)
+	box.add_child(btn_buy)
 
 	btn_buy10 = _button("BUY 10 · 200", _on_buy10_pressed)
-	btn_buy10.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	buy_row.add_child(btn_buy10)
+	btn_buy10.custom_minimum_size = Vector2(0, 46)
+	box.add_child(btn_buy10)
 
 	btn_open = _button("OPEN CAPSULE", _on_open_pressed)
-	btn_open.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	btn_open.custom_minimum_size = Vector2(0, 58)
+	btn_open.add_theme_font_size_override("font_size", 17)
+	_style_primary_button(btn_open)
 	btn_open.visible = false
 	box.add_child(btn_open)
 
@@ -525,26 +696,52 @@ func _build_capsule_panel(side: VBoxContainer) -> void:
 	var meta_spacer := Control.new()
 	meta_spacer.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	meta.add_child(meta_spacer)
-	lbl_price = _label("Next 20", 11, CAUi.MUTED)
+	lbl_price = _label("Next 20", 12, CAUi.MUTED)
+	lbl_price.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
 	meta.add_child(lbl_price)
 
-	var hint := _label("Drop odds · Lv 1–5: 70 / 25 / 4 / 0.95 / 0.05%", 11, CAUi.MUTED)
-	hint.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	hint.tooltip_text = "Duplicates with the same role, race and stars can be merged for a star upgrade."
-	hint.mouse_filter = Control.MOUSE_FILTER_STOP
-	box.add_child(hint)
 
-
-func _build_detail_panel(side: VBoxContainer) -> void:
+func _build_capsule_info_panel(parent: Container) -> void:
 	var panel := PanelContainer.new()
-	panel.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	side.add_child(panel)
+	panel.custom_minimum_size = Vector2(360, 0)
+	panel.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	panel.add_theme_stylebox_override("panel", CAUi.style_panel(CAUi.PANEL, CAUi.LINE, 24, 20))
+	parent.add_child(panel)
 	var box := VBoxContainer.new()
+	box.add_theme_constant_override("separation", 12)
 	panel.add_child(box)
 
-	box.add_child(_label("CHARACTER", 12, CAUi.MUTED))
+	box.add_child(_label("GOOD TO KNOW", 11, CAUi.MUTED))
+	var tip := _label("New heroes go to your inventory.\nMatching duplicates can be merged into star tiers.", 13, CAUi.MUTED)
+	tip.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	box.add_child(tip)
 
-	detail_hint = _label("Click a party card or inventory row to view stats.", 11, CAUi.MUTED)
+	quick_buy_check = CheckButton.new()
+	quick_buy_check.button_pressed = quick_buy
+	quick_buy_check.toggled.connect(_on_quick_buy_toggled)
+	_update_quick_buy_label()
+	box.add_child(quick_buy_check)
+
+	box.add_child(_label("DROP RATES", 11, CAUi.MUTED))
+	box.add_child(_label("Lv 1–5:  70 / 25 / 4 / 0.95 / 0.05%", 13, CAUi.TEXT))
+	box.add_child(_label("A single capsule can be free when your inventory is empty and you cannot afford one.", 12, CAUi.MUTED))
+	var fill := Control.new()
+	fill.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	box.add_child(fill)
+
+
+func _build_detail_panel(parent: Container) -> void:
+	var panel := PanelContainer.new()
+	panel.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	panel.custom_minimum_size = Vector2(0, 0)
+	parent.add_child(panel)
+	var box := VBoxContainer.new()
+	box.add_theme_constant_override("separation", 8)
+	panel.add_child(box)
+
+	box.add_child(_label("HERO", 11, CAUi.MUTED))
+
+	detail_hint = _label("Click a party card or inventory row to view stats.", 12, CAUi.MUTED)
 	detail_hint.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	box.add_child(detail_hint)
 
@@ -565,7 +762,7 @@ func _build_detail_panel(side: VBoxContainer) -> void:
 	header_info.add_theme_constant_override("separation", 0)
 	header_info.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	header.add_child(header_info)
-	detail_name = _label("", 17, CAUi.TEXT)
+	detail_name = _label("", 18, CAUi.TEXT)
 	header_info.add_child(detail_name)
 	detail_stars = CAStarRow.new(0, 4.5)
 	detail_stars.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
@@ -619,25 +816,185 @@ func _build_detail_panel(side: VBoxContainer) -> void:
 	actions.add_child(btn_merge)
 
 
-func _build_status_strip(parent: VBoxContainer) -> void:
-	var panel := PanelContainer.new()
-	parent.add_child(panel)
-	var h := HBoxContainer.new()
-	h.add_theme_constant_override("separation", 10)
-	panel.add_child(h)
+func _build_tree_page() -> void:
+	var page := _make_page("upgrades")
+	tree_overlay = page
+	var center := CenterContainer.new()
+	center.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	page.add_child(center)
 
-	lbl_phase = _label("PREP", 12, CAUi.ACCENT)
-	lbl_phase.custom_minimum_size = Vector2(78, 0)
-	h.add_child(lbl_phase)
+	var tree_panel := PanelContainer.new()
+	tree_panel.add_theme_stylebox_override("panel", CAUi.style_panel(CAUi.PANEL, CAUi.LINE_2, 24, 14))
+	center.add_child(tree_panel)
+	var tree_box := VBoxContainer.new()
+	tree_box.add_theme_constant_override("separation", 8)
+	tree_panel.add_child(tree_box)
 
-	lbl_status = _label("", 11, CAUi.MUTED)
+	var tree_head := HBoxContainer.new()
+	tree_head.add_theme_constant_override("separation", 10)
+	tree_box.add_child(tree_head)
+	var tree_title := _label("UPGRADES", 22, CAUi.TEXT)
+	tree_title.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	tree_head.add_child(tree_title)
+	tree_live_label = _label("", 11, CAUi.GOLD)
+	tree_live_label.visible = false
+	tree_live_label.tooltip_text = "The run keeps going while this panel is open."
+	tree_head.add_child(tree_live_label)
+	tree_coins = _label("", 12, CAUi.GOLD)
+	tree_head.add_child(tree_coins)
+	tree_hint = _label("Buy the centre upgrade to reveal its neighbours.", 11, CAUi.MUTED)
+	tree_box.add_child(tree_hint)
+
+	var tree_body := HBoxContainer.new()
+	tree_body.add_theme_constant_override("separation", 14)
+	tree_box.add_child(tree_body)
+
+	tree_grid_area = Control.new()
+	tree_grid_area.custom_minimum_size = Vector2(TREE_CELL * 3, TREE_CELL * 3)
+	tree_grid_area.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
+	tree_grid_area.size_flags_vertical = Control.SIZE_SHRINK_BEGIN
+	tree_body.add_child(tree_grid_area)
+
+	var tree_detail := VBoxContainer.new()
+	tree_detail.custom_minimum_size = Vector2(250, 0)
+	tree_detail.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	tree_detail.add_theme_constant_override("separation", 8)
+	tree_body.add_child(tree_detail)
+
+	tree_detail_title = _label("Select an upgrade.", 16, CAUi.MUTED)
+	tree_detail_title.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	tree_detail.add_child(tree_detail_title)
+
+	tree_detail_desc = _label("", 11, CAUi.MUTED)
+	tree_detail_desc.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	tree_detail.add_child(tree_detail_desc)
+
+	tree_detail_status = _label("", 11, CAUi.TEXT)
+	tree_detail_status.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	tree_detail.add_child(tree_detail_status)
+
+	tree_buy = _button("BUY", _on_tree_buy_pressed)
+	tree_buy.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	tree_buy.visible = false
+	tree_detail.add_child(tree_buy)
+
+	tree_feedback = _label("", 11, CAUi.ACCENT)
+	tree_feedback.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	tree_feedback.custom_minimum_size = Vector2(0, 18)
+	tree_box.add_child(tree_feedback)
+
+	tree_close = _button("BACK TO BATTLE (ESC)", _on_close_tree)
+	tree_close.tooltip_text = "Return to the battle tab (Esc)."
+	tree_box.add_child(tree_close)
+
+
+func _build_bottom_nav(parent: VBoxContainer) -> void:
+	var bar := PanelContainer.new()
+	bar.add_theme_stylebox_override("panel", CAUi.style_panel(Color(0.045, 0.065, 0.104, 0.95), Color(0.19, 0.27, 0.37, 0.9), 26, 6))
+	parent.add_child(bar)
+	var row := HBoxContainer.new()
+	row.add_theme_constant_override("separation", 6)
+	bar.add_child(row)
+	var defs := [["battle", "Battle"], ["squad", "Squad"], ["capsules", "Capsules"], ["upgrades", "Upgrades"]]
+	for entry in defs:
+		var id := String(entry[0])
+		var button := Button.new()
+		button.text = String(entry[1])
+		button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		button.custom_minimum_size = Vector2(0, 50)
+		button.focus_mode = Control.FOCUS_ALL
+		button.add_theme_font_size_override("font_size", 15)
+		button.add_theme_stylebox_override("focus", CAUi.style_panel(Color(0.0, 0.0, 0.0, 0.0), CAUi.ACCENT, 16, 8))
+		button.pressed.connect(_on_tab_pressed.bind(id))
+		match id:
+			"battle":
+				button.tooltip_text = "Watch the arena and start runs."
+			"squad":
+				button.tooltip_text = "Inspect heroes, add them to the party and merge duplicates."
+			"capsules":
+				button.tooltip_text = "Buy and open capsules."
+			"upgrades":
+				button.tooltip_text = "Spend coins on permanent upgrades."
+		row.add_child(button)
+		tab_buttons[id] = button
+		if id == "upgrades":
+			btn_tree = button
+
+
+func _build_status_toast(parent: Control) -> void:
+	status_panel = PanelContainer.new()
+	status_panel.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	status_panel.anchor_left = 0.5
+	status_panel.anchor_right = 0.5
+	status_panel.anchor_top = 0.0
+	status_panel.anchor_bottom = 0.0
+	status_panel.offset_left = -270.0
+	status_panel.offset_right = 270.0
+	status_panel.offset_top = 16.0
+	status_panel.offset_bottom = 60.0
+	status_panel.add_theme_stylebox_override("panel", CAUi.style_panel(Color(0.043, 0.082, 0.101, 0.96), Color(0.26, 0.65, 0.58, 0.82), 18, 9))
+	status_panel.visible = false
+	parent.add_child(status_panel)
+	lbl_status = _label("", 12, CAUi.TEXT)
+	lbl_status.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	lbl_status.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 	lbl_status.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	lbl_status.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	h.add_child(lbl_status)
+	lbl_status.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	status_panel.add_child(lbl_status)
 
-	btn_start_run = _button("START RUN", _on_start_run)
-	btn_start_run.custom_minimum_size = Vector2(150, 0)
-	h.add_child(btn_start_run)
+
+func _style_tab_button(button: Button, active: bool) -> void:
+	if active:
+		button.add_theme_stylebox_override("normal", CAUi.style_panel(Color(0.094, 0.268, 0.247, 0.98), Color(0.32, 0.78, 0.68, 0.9), 16, 8))
+		button.add_theme_stylebox_override("hover", CAUi.style_panel(Color(0.118, 0.315, 0.288, 0.98), Color(0.43, 0.9, 0.79, 0.95), 16, 8))
+		button.add_theme_stylebox_override("pressed", CAUi.style_panel(Color(0.070, 0.205, 0.191, 0.98), Color(0.32, 0.78, 0.68, 0.9), 16, 8))
+		button.add_theme_color_override("font_color", Color(0.92, 1.0, 0.97))
+		button.add_theme_color_override("font_hover_color", Color(0.97, 1.0, 0.99))
+		button.add_theme_color_override("font_pressed_color", Color(0.92, 1.0, 0.97))
+	else:
+		button.add_theme_stylebox_override("normal", CAUi.style_panel(Color(0.0, 0.0, 0.0, 0.0), Color(0.0, 0.0, 0.0, 0.0), 16, 8))
+		button.add_theme_stylebox_override("hover", CAUi.style_panel(Color(0.080, 0.120, 0.180, 0.7), Color(0.21, 0.31, 0.39, 0.6), 16, 8))
+		button.add_theme_stylebox_override("pressed", CAUi.style_panel(Color(0.094, 0.145, 0.215, 0.85), Color(0.21, 0.31, 0.39, 0.6), 16, 8))
+		button.add_theme_color_override("font_color", CAUi.MUTED)
+		button.add_theme_color_override("font_hover_color", CAUi.TEXT)
+		button.add_theme_color_override("font_pressed_color", CAUi.TEXT)
+
+
+func _select_tab(id: String, refresh: bool = true) -> void:
+	if not tab_pages.has(id):
+		return
+	current_tab = id
+	for key in tab_pages.keys():
+		var page: Control = tab_pages[key]
+		page.visible = String(key) == id
+	for key in tab_buttons.keys():
+		_style_tab_button(tab_buttons[key], String(key) == id)
+	if id == "upgrades" and refresh:
+		_prepare_tree_page()
+	if refresh:
+		_update_ui(0.0)
+
+
+func _on_tab_pressed(id: String) -> void:
+	_select_tab(id)
+
+
+func _prepare_tree_page() -> void:
+	if tree_selected != "" and not (_tree_node_owned(tree_selected) or _tree_node_revealed(tree_selected)):
+		tree_selected = ""
+	if tree_selected == "":
+		var centre := _tree_centre_id()
+		if centre != "" and not _tree_node_owned(centre):
+			tree_selected = centre
+		else:
+			var revealed := _tree_revealed_ids()
+			tree_selected = String(revealed[0]) if not revealed.is_empty() else ""
+			if tree_selected == "":
+				var owned := _tree_owned_ids()
+				tree_selected = String(owned[0]) if not owned.is_empty() else ""
+	tree_feedback.text = ""
+	_refresh_tree()
+	_focus_tree_selection.call_deferred()
 
 
 func _build_overlays() -> void:
@@ -791,90 +1148,6 @@ func _build_overlays() -> void:
 	bulk_continue.tooltip_text = "Close the results (Esc or click outside)."
 	bulk_continue.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	bulk_box.add_child(bulk_continue)
-
-	# skill tree
-	tree_overlay = Control.new()
-	tree_overlay.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	tree_overlay.mouse_filter = Control.MOUSE_FILTER_STOP
-	tree_overlay.visible = false
-	add_child(tree_overlay)
-
-	var tree_dim := ColorRect.new()
-	tree_dim.color = Color(0.0, 0.0, 0.0, 0.78)
-	tree_dim.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	tree_dim.mouse_filter = Control.MOUSE_FILTER_STOP
-	tree_dim.gui_input.connect(_on_overlay_backdrop_input.bind(_on_close_tree))
-	tree_overlay.add_child(tree_dim)
-
-	var tree_center := CenterContainer.new()
-	tree_center.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	tree_center.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	tree_overlay.add_child(tree_center)
-
-	var tree_panel := PanelContainer.new()
-	tree_center.add_child(tree_panel)
-	var tree_box := VBoxContainer.new()
-	tree_box.add_theme_constant_override("separation", 8)
-	tree_panel.add_child(tree_box)
-
-	var tree_head := HBoxContainer.new()
-	tree_head.add_theme_constant_override("separation", 10)
-	tree_box.add_child(tree_head)
-	var tree_title := _label("SKILL TREE", 20, CAUi.TEXT)
-	tree_title.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	tree_head.add_child(tree_title)
-	tree_live_label = _label("", 11, CAUi.GOLD)
-	tree_live_label.visible = false
-	tree_live_label.tooltip_text = "The run keeps going while this panel is open."
-	tree_head.add_child(tree_live_label)
-	tree_coins = _label("", 12, CAUi.GOLD)
-	tree_head.add_child(tree_coins)
-	tree_hint = _label("Buy the centre upgrade to reveal its neighbours.", 11, CAUi.MUTED)
-	tree_box.add_child(tree_hint)
-
-	var tree_body := HBoxContainer.new()
-	tree_body.add_theme_constant_override("separation", 14)
-	tree_box.add_child(tree_body)
-
-	# Sized in _refresh_tree() around the revealed nodes. Undiscovered nodes
-	# one step past the frontier are shown as non-interactive "?" cells.
-	tree_grid_area = Control.new()
-	tree_grid_area.custom_minimum_size = Vector2(TREE_CELL * 3, TREE_CELL * 3)
-	tree_grid_area.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
-	tree_grid_area.size_flags_vertical = Control.SIZE_SHRINK_BEGIN
-	tree_body.add_child(tree_grid_area)
-
-	var tree_detail := VBoxContainer.new()
-	tree_detail.custom_minimum_size = Vector2(250, 0)
-	tree_detail.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	tree_detail.add_theme_constant_override("separation", 8)
-	tree_body.add_child(tree_detail)
-
-	tree_detail_title = _label("Select an upgrade.", 16, CAUi.MUTED)
-	tree_detail_title.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	tree_detail.add_child(tree_detail_title)
-
-	tree_detail_desc = _label("", 11, CAUi.MUTED)
-	tree_detail_desc.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	tree_detail.add_child(tree_detail_desc)
-
-	tree_detail_status = _label("", 11, CAUi.TEXT)
-	tree_detail_status.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	tree_detail.add_child(tree_detail_status)
-
-	tree_buy = _button("BUY", _on_tree_buy_pressed)
-	tree_buy.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	tree_buy.visible = false
-	tree_detail.add_child(tree_buy)
-
-	tree_feedback = _label("", 11, CAUi.ACCENT)
-	tree_feedback.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	tree_feedback.custom_minimum_size = Vector2(0, 18)
-	tree_box.add_child(tree_feedback)
-
-	tree_close = _button("CLOSE (ESC)", _on_close_tree)
-	tree_close.tooltip_text = "Close the skill tree (Esc or click outside)."
-	tree_box.add_child(tree_close)
 
 	# run level checkpoint
 	level_overlay = Control.new()
@@ -1579,6 +1852,8 @@ func _start_run(p_run_to_death: bool = false) -> void:
 	_reset_flock()
 	_flash_status("Run to the death started — level 1." if run_to_death else "Run started — level 1.")
 	_refresh_ui()
+	if current_tab != "battle":
+		_select_tab("battle")
 	_save_progress()
 
 
@@ -1612,7 +1887,6 @@ func _end_run() -> void:
 		pending = {}
 	result_overlay.visible = false
 	bulk_overlay.visible = false
-	tree_overlay.visible = false
 	merge_overlay.visible = false
 	level_prompt_open = false
 	level_overlay.visible = false
@@ -1720,7 +1994,6 @@ func _on_extract_party() -> void:
 	level_overlay.visible = false
 	result_overlay.visible = false
 	bulk_overlay.visible = false
-	tree_overlay.visible = false
 	merge_overlay.visible = false
 	merge_pending = {}
 	_flush_coin_fly()
@@ -1812,7 +2085,6 @@ func _on_reset_confirmed() -> void:
 	gameover_overlay.visible = false
 	result_overlay.visible = false
 	bulk_overlay.visible = false
-	tree_overlay.visible = false
 	merge_overlay.visible = false
 	level_overlay.visible = false
 	run_mode_overlay.visible = false
@@ -1822,6 +2094,7 @@ func _on_reset_confirmed() -> void:
 	merge_all_done = 0
 	_reset_flock()
 	_refresh_ui()
+	_select_tab("battle")
 	save_timer = 0.0
 	CASaveData.erase_save()
 	_save_progress()
@@ -2539,25 +2812,14 @@ func _apply_tree_to_party() -> void:
 
 
 func _on_skill_tree_pressed() -> void:
-	if tree_selected != "" and not (_tree_node_owned(tree_selected) or _tree_node_revealed(tree_selected)):
-		tree_selected = ""
-	if tree_selected == "":
-		var centre := _tree_centre_id()
-		if centre != "" and not _tree_node_owned(centre):
-			tree_selected = centre
-		else:
-			var revealed := _tree_revealed_ids()
-			tree_selected = String(revealed[0]) if not revealed.is_empty() else ""
-	tree_feedback.text = ""
-	_refresh_tree()
-	tree_overlay.visible = true
-	_focus_tree_selection.call_deferred()
+	_select_tab("upgrades")
 
 
 func _on_close_tree() -> void:
-	tree_overlay.visible = false
-	if btn_tree != null:
-		btn_tree.grab_focus()
+	_select_tab("battle")
+	if tab_buttons.has("battle"):
+		var battle_button: Button = tab_buttons["battle"]
+		battle_button.grab_focus()
 
 
 func _on_tree_node_pressed(id: String) -> void:
@@ -4222,7 +4484,6 @@ func _load_progress() -> bool:
 	gameover_overlay.visible = false
 	result_overlay.visible = false
 	bulk_overlay.visible = false
-	tree_overlay.visible = false
 	merge_overlay.visible = false
 	level_overlay.visible = false
 	run_mode_overlay.visible = false
@@ -4386,8 +4647,6 @@ func _update_ui(delta: float) -> void:
 
 func _update_labels() -> void:
 	_update_quick_buy_label()
-	stat_boxes["LEVEL"].visible = state != State.PREP
-	stat_boxes["KILLS"].visible = state != State.PREP
 	var run_live := state == State.RUNNING
 	tree_live_label.visible = run_live
 	result_live_label.visible = run_live
@@ -4416,31 +4675,52 @@ func _update_labels() -> void:
 		lbl_price.add_theme_color_override("font_color", CAUi.MUTED)
 	lbl_field_count.text = "%d / %d · XP gain %d%%" % [field.size(), _party_limit(), int(round(_xp_gain_multiplier() * 100.0))]
 	lbl_inv_count.text = CAUi.format_num(_inv_total())
-	if state == State.RUNNING and run_to_death:
+	if state == State.PREP:
+		lbl_phase.text = "CAMP"
+		lbl_phase.add_theme_color_override("font_color", CAUi.ACCENT)
+	elif state == State.RUNNING and run_to_death:
 		lbl_phase.text = "TO THE DEATH"
+		lbl_phase.add_theme_color_override("font_color", CAUi.RED)
+	elif state == State.RUNNING:
+		lbl_phase.text = "BATTLE"
+		lbl_phase.add_theme_color_override("font_color", CAUi.GREEN)
 	else:
-		lbl_phase.text = ["PREP", "RUNNING", "GAME OVER"][int(state)]
+		lbl_phase.text = "RUN ENDED"
+		lbl_phase.add_theme_color_override("font_color", CAUi.RED)
 
+	battle_hud.visible = run_live
+	if run_live:
+		run_progress.value = _run_progress_ratio()
+		lbl_run_goal.text = _run_goal_text()
+
+	status_panel.visible = status_override != ""
 	if status_override != "":
 		lbl_status.text = status_override
-	elif state == State.PREP:
-		if field.is_empty():
-			lbl_status.text = "Buy capsules, open them, and add to party."
-		else:
-			lbl_status.text = "Prep: merge stars, fill the party, then Start Run."
-	elif state == State.RUNNING and level_prompt_open:
-		lbl_status.text = "Level complete — extract the party or keep going."
-	elif state == State.RUNNING:
-		if level_spawn_remaining > 0.0:
-			lbl_status.text = "Run in progress — buy capsules; party changes are prep-only."
-		elif not enemies.is_empty():
-			lbl_status.text = "Clear the remaining enemies to finish level %d." % run_level
-		elif level_clear_timer_active:
-			lbl_status.text = "Level clear — collect pickups (%.1f s)." % maxf(0.0, level_clear_timer)
-		else:
-			lbl_status.text = "Level clear."
-	else:
-		lbl_status.text = "Run over. Fallen characters are gone; continue to prep."
+
+
+func _run_progress_ratio() -> float:
+	if state != State.RUNNING:
+		return 0.0
+	if level_spawn_remaining > 0.0:
+		return 1.0 - clampf(level_spawn_remaining / _spawn_window_seconds(), 0.0, 1.0)
+	if not enemies.is_empty():
+		return 1.0
+	if level_clear_timer_active:
+		var delay := maxf(0.01, float(CAConfig.RUN["clear_delay"]))
+		return 1.0 - clampf(level_clear_timer / delay, 0.0, 1.0)
+	return 1.0
+
+
+func _run_goal_text() -> String:
+	if state != State.RUNNING:
+		return ""
+	if level_spawn_remaining > 0.0:
+		return "Defeat the incoming enemies"
+	if not enemies.is_empty():
+		return "Clear the remaining enemies"
+	if level_clear_timer_active:
+		return "Grab the loot — %.1f s" % maxf(0.0, level_clear_timer)
+	return "Level clear"
 
 
 func _update_buttons() -> void:
@@ -4449,22 +4729,14 @@ func _update_buttons() -> void:
 	var bulk_price := _capsule_price_10()
 	var available := _capsule_available()
 	var busy := capsule_stock > 0 or not pending.is_empty()
-	if free:
-		btn_buy.text = "FREE CAPSULE"
-		btn_buy.add_theme_stylebox_override("normal", _free_style)
-		btn_buy.add_theme_stylebox_override("hover", _free_hover)
-		btn_buy.add_theme_stylebox_override("pressed", _free_pressed)
-		btn_buy.add_theme_color_override("font_color", Color(0.05, 0.06, 0.1))
-		btn_buy.add_theme_color_override("font_hover_color", Color(0.05, 0.06, 0.1))
-		btn_buy.add_theme_color_override("font_pressed_color", Color(0.05, 0.06, 0.1))
-	else:
-		btn_buy.text = "BUY · %s" % CAUi.format_num(price)
-		btn_buy.remove_theme_stylebox_override("normal")
-		btn_buy.remove_theme_stylebox_override("hover")
-		btn_buy.remove_theme_stylebox_override("pressed")
-		btn_buy.remove_theme_color_override("font_color")
-		btn_buy.remove_theme_color_override("font_hover_color")
-		btn_buy.remove_theme_color_override("font_pressed_color")
+	# Keep the single-capsule action as the bright "gold" action in both states.
+	btn_buy.text = "FREE CAPSULE" if free else "BUY · %s" % CAUi.format_num(price)
+	btn_buy.add_theme_stylebox_override("normal", _free_style)
+	btn_buy.add_theme_stylebox_override("hover", _free_hover)
+	btn_buy.add_theme_stylebox_override("pressed", _free_pressed)
+	btn_buy.add_theme_color_override("font_color", Color(0.05, 0.06, 0.1))
+	btn_buy.add_theme_color_override("font_hover_color", Color(0.05, 0.06, 0.1))
+	btn_buy.add_theme_color_override("font_pressed_color", Color(0.05, 0.06, 0.1))
 	btn_buy.disabled = not available or busy or coins < price
 	btn_buy.visible = capsule_stock == 0
 	if free:
@@ -4489,7 +4761,7 @@ func _update_buttons() -> void:
 	capsule_visual.set_ready(capsule_stock > 0)
 
 	btn_start_run.disabled = state != State.PREP or field.is_empty()
-	btn_start_run.visible = state == State.PREP
+	btn_start_run.visible = state == State.PREP and not field.is_empty()
 	btn_start_run.tooltip_text = "Add at least one character to the party first." if field.is_empty() else "Choose Regular Run or Run to the Death."
 	btn_merge_all.disabled = state != State.PREP
 	btn_merge_all.tooltip_text = "Merge every available duplicate one pair at a time." if state == State.PREP else "Merging is available during prep only."
