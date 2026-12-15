@@ -615,7 +615,7 @@ knockback), enemy scaling/types, money multiplier, caps.
   - corrupt JSON fell back to a fresh session.
 - **Web build (rebuilt 2026-12-15):**
   - served `docs/` locally and loaded it in headless Edge; the game rendered
-    with the new top bar (no WAVE label);
+    with the new top bar (no WAVE label) and the party header `0 / 1 · XP 100%`;
   - clicked **Quick buy** and then the **FREE CAPSULE** button; a Warrior
     appeared in the inventory with `XP 0 / 29` and the machine changed to
     Bought 1 / Next 20;
