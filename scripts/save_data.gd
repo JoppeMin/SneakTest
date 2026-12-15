@@ -9,7 +9,7 @@ extends RefCounted
 ## never derived stats, so stat/balance changes recalculate automatically.
 
 const FORMAT := "capsule_arena"
-const VERSION := 1
+const VERSION := 2
 const SAVE_PATH := "user://capsule_arena_save.json"
 const AUTOSAVE_SECONDS := 5.0
 
@@ -61,8 +61,17 @@ static func erase_save() -> void:
 ## every field defensively so old saves keep working after content changes.
 static func migrate(data: Dictionary) -> Dictionary:
 	var version := int(data.get("version", 1))
-	# if version < 2:
-	#     ... upgrade v1 -> v2 ...
+	if version < 2:
+		# v1 stored wave-based run progress only. Add the level counters; the
+		# loader still derives the new run fields when they are absent.
+		var meta = data.get("meta", null)
+		if typeof(meta) == TYPE_DICTIONARY and not meta.has("best_level"):
+			var per_level := maxi(1, int(CAConfig.RUN["waves_per_level"]))
+			meta["best_level"] = maxi(0, int(int(meta.get("best_wave", 0)) / per_level))
+		var run_state = data.get("state", null)
+		if typeof(run_state) == TYPE_DICTIONARY and not run_state.has("wave_clock"):
+			run_state["wave_clock"] = float(run_state.get("time", 0.0))
+		version = 2
 	if version < 1:
 		version = 1
 	data["version"] = version

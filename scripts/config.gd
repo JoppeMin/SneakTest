@@ -29,10 +29,13 @@ const GLOBAL := {
 	"move_mult": 2.0,
 }
 
-## A run is split into levels made of waves. At the end of each level the
-## player chooses to extract the party to the inventory or keep going.
+## A run is split into levels. Each level has a spawn phase of
+## `waves_per_level` hidden wave lengths; spawning then stops and the level
+## only ends once every living enemy is dead. After the last kill, a short
+## pickup window runs before extraction/keep-going is offered.
 const RUN := {
 	"waves_per_level": 3,
+	"clear_delay": 5.0,
 }
 
 ## Classic Reynolds boids: every fighter steers by separation, alignment and
@@ -167,7 +170,7 @@ const LEVEL := {
 ## level tuned to roughly one cleared run level.
 const XP := {
 	"per_kill": 1,
-	"base_required": 30,
+	"base_required": 29,
 	"growth": 1.2,
 }
 

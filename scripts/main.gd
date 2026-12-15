@@ -5,8 +5,7 @@ extends Control
 ## States:
 ##   PREP      — buy/open capsules, merge star tiers, field a team, then Start Run.
 ##   RUNNING   — the team fights automatically; enemies spawn; game over on a wipe.
-##   GAMEOVER  — spawning stops, the party is gone; the next run starts at wave 0,
-##               and the best wave permanently boosts coin income.
+##   GAMEOVER  — spawning stops, the party is gone; the next run starts at level 1.
 
 enum State { PREP, RUNNING, GAMEOVER }
 
@@ -45,12 +44,17 @@ var quick_buy := false
 var tree_levels := {}
 var time := 0.0
 var wave := 0
+var wave_clock := 0.0
+var run_level := 1
+var level_spawn_remaining := 0.0
+var level_clear_timer_active := false
+var level_clear_timer := 0.0
 var level_prompt_open := false
-var last_level_prompt_wave := 0
 var kills := 0
 var spawn_timer := 0.0
 var next_id := 1
 var best_wave := 0
+var best_level := 0
 var money_mult := 1.0
 
 var selected_field_id := -1
@@ -66,7 +70,7 @@ var inv_dirty := true
 var detail_dirty := true
 var status_override := ""
 var status_timer := 0.0
-var gameover_wave := 0
+var gameover_level := 0
 var save_timer := 0.0
 
 # --- UI references ----------------------------------------------------------
@@ -105,7 +109,6 @@ var btn_start_run: Button
 
 var lbl_coins: Label
 var lbl_level: Label
-var lbl_wave: Label
 var lbl_kills: Label
 var lbl_team: Label
 var lbl_money: Label
@@ -242,7 +245,6 @@ func _build_ui() -> void:
 	stats.add_theme_constant_override("separation", 18)
 	lbl_coins = _make_stat(stats, "COINS")
 	lbl_level = _make_stat(stats, "LEVEL")
-	lbl_wave = _make_stat(stats, "WAVE")
 	lbl_kills = _make_stat(stats, "KILLS")
 	lbl_team = _make_stat(stats, "PARTY")
 	lbl_money = _make_stat(stats, "MONEY")
@@ -804,7 +806,7 @@ func _build_overlays() -> void:
 	# clear-progress confirm (opened from the Settings menu)
 	new_game_dialog = ConfirmationDialog.new()
 	new_game_dialog.title = "Clear current progress"
-	new_game_dialog.dialog_text = "Clear all saved progress?\nCoins, roster, skill-tree levels, capsule purchases and the best-wave multiplier will be reset."
+	new_game_dialog.dialog_text = "Clear all saved progress?\nCoins, roster, skill-tree levels, capsule purchases and the best-level multiplier will be reset."
 	new_game_dialog.ok_button_text = "Clear progress"
 	new_game_dialog.cancel_button_text = "Cancel"
 	new_game_dialog.confirmed.connect(_on_reset_confirmed)
@@ -890,27 +892,50 @@ func _tick(delta: float) -> void:
 func _tick_run(delta: float) -> void:
 	time += delta
 
-	var w := int(floor(time / float(CAConfig.ENEMIES["wave_time"])))
-	if w != wave:
-		wave = w
-		if wave > best_wave:
-			best_wave = wave
-			_refresh_money_mult()
+	if level_spawn_remaining > 0.0:
+		var spawn_step := minf(delta, level_spawn_remaining)
+		level_spawn_remaining -= spawn_step
+		wave_clock += spawn_step
+		_sync_wave_clock()
+		_update_spawns(spawn_step)
 
-	var per_level := _waves_per_level()
-	if wave > 0 and wave % per_level == 0 and wave != last_level_prompt_wave:
-		last_level_prompt_wave = wave
-		_open_level_prompt()
-		_save_progress()
-		return
-
-	_update_spawns(delta)
 	_update_fighters(delta)
 	_update_enemies(delta)
 	_build_enemy_grid()
 	_update_projectiles(delta)
 	_collect_pickups()
 	_check_gameover()
+	if state == State.RUNNING:
+		_update_level_clear(delta)
+
+
+func _sync_wave_clock() -> void:
+	var wave_time := maxf(0.1, float(CAConfig.ENEMIES["wave_time"]))
+	var w := int(floor(wave_clock / wave_time))
+	if w != wave:
+		wave = w
+		if wave > best_wave:
+			best_wave = wave
+			_refresh_money_mult()
+
+
+func _update_level_clear(delta: float) -> void:
+	if level_prompt_open or level_spawn_remaining > 0.0:
+		return
+	if not enemies.is_empty():
+		level_clear_timer_active = false
+		level_clear_timer = 0.0
+		return
+	if not level_clear_timer_active:
+		level_clear_timer_active = true
+		level_clear_timer = maxf(0.0, float(CAConfig.RUN["clear_delay"]))
+		if level_clear_timer <= 0.0:
+			_complete_level()
+		return
+	level_clear_timer -= delta
+	if level_clear_timer <= 0.0:
+		level_clear_timer = 0.0
+		_complete_level()
 
 
 # ===========================================================================
@@ -1221,8 +1246,12 @@ func _start_run() -> void:
 	state = State.RUNNING
 	time = 0.0
 	wave = 0
+	wave_clock = 0.0
+	run_level = 1
+	level_spawn_remaining = _spawn_window_seconds()
+	level_clear_timer_active = false
+	level_clear_timer = 0.0
 	level_prompt_open = false
-	last_level_prompt_wave = 0
 	level_overlay.visible = false
 	kills = 0
 	spawn_timer = float(CAConfig.ENEMIES["first_spawn_delay"])
@@ -1257,7 +1286,9 @@ func _end_run() -> void:
 		return
 	_flush_coin_fly()
 	state = State.GAMEOVER
-	gameover_wave = wave
+	gameover_level = run_level
+	level_clear_timer_active = false
+	level_clear_timer = 0.0
 	if wave > best_wave:
 		best_wave = wave
 	_refresh_money_mult()
@@ -1290,11 +1321,11 @@ func _end_run() -> void:
 	inv_dirty = true
 	detail_dirty = true
 
-	gameover_body.text = "Reached wave %d · %s kills · Money multiplier x%.2f (best wave %d).\nYour party was wiped out — fallen characters are gone forever. Rebuild from your inventory and capsules." % [
-		gameover_wave,
+	gameover_body.text = "Reached level %d · %s kills · Money multiplier x%.2f (best level %d).\nYour party was wiped out — fallen characters are gone forever. Rebuild from your inventory and capsules." % [
+		gameover_level,
 		CAUi.format_num(kills),
 		money_mult,
-		best_wave,
+		best_level,
 	]
 	status_override = ""
 	status_timer = 0.0
@@ -1308,6 +1339,7 @@ func _on_continue() -> void:
 	level_prompt_open = false
 	level_overlay.visible = false
 	state = State.PREP
+	_clear_run_progress()
 	free_capsule_ready = inventory.is_empty()
 	_flash_status("Prep — rebuild from your inventory and capsules, then Start Run.")
 	_refresh_ui()
@@ -1318,29 +1350,26 @@ func _waves_per_level() -> int:
 	return maxi(1, int(CAConfig.RUN["waves_per_level"]))
 
 
-func _run_level_number() -> int:
-	var per_level := _waves_per_level()
-	if level_prompt_open:
-		return maxi(1, int(wave / per_level))
-	return int(wave / per_level) + 1
+func _spawn_window_seconds() -> float:
+	return maxf(1.0, float(CAConfig.ENEMIES["wave_time"]) * float(_waves_per_level()))
 
 
-func _wave_in_level() -> int:
-	var per_level := _waves_per_level()
-	if level_prompt_open:
-		return per_level
-	return (wave % per_level) + 1
+func _complete_level() -> void:
+	level_clear_timer_active = false
+	level_clear_timer = 0.0
+	best_level = maxi(best_level, run_level)
+	_open_level_prompt()
+	_save_progress()
 
 
 func _open_level_prompt() -> void:
 	level_prompt_open = true
-	var per_level := _waves_per_level()
-	var completed := int(wave / per_level)
-	level_title.text = "LEVEL %d COMPLETE" % completed
-	level_body.text = "Extract your %d fielded character%s to the inventory with their XP, levels and stars intact. This ends the run and resets its level and wave progression.\n\nOr keep going into level %d: enemy spawns keep climbing and every new best wave raises the money multiplier (now x%.2f). Coins, best wave, skill-tree levels and the inventory are kept either way." % [
+	best_level = maxi(best_level, run_level)
+	level_title.text = "LEVEL %d COMPLETE" % run_level
+	level_body.text = "Extract your %d fielded character%s to the inventory with their XP, levels and stars intact. This ends the run and resets its level progression.\n\nOr keep going into level %d: enemy spawns keep climbing and the money multiplier keeps rising as you push deeper (now x%.2f). Coins, best level, skill-tree levels and the inventory are kept either way." % [
 		field.size(),
 		"" if field.size() == 1 else "s",
-		completed + 1,
+		run_level + 1,
 		money_mult,
 	]
 	level_overlay.visible = true
@@ -1352,7 +1381,12 @@ func _on_keep_going() -> void:
 		return
 	level_prompt_open = false
 	level_overlay.visible = false
-	_flash_status("Level %d — keep going." % _run_level_number())
+	run_level += 1
+	level_spawn_remaining = _spawn_window_seconds()
+	level_clear_timer_active = false
+	level_clear_timer = 0.0
+	spawn_timer = float(CAConfig.ENEMIES["first_spawn_delay"])
+	_flash_status("Level %d — keep going." % run_level)
 	_refresh_ui()
 	_save_progress()
 
@@ -1391,9 +1425,13 @@ func _on_extract_party() -> void:
 func _clear_run_progress() -> void:
 	time = 0.0
 	wave = 0
+	wave_clock = 0.0
+	run_level = 1
+	level_spawn_remaining = 0.0
+	level_clear_timer_active = false
+	level_clear_timer = 0.0
 	kills = 0
 	spawn_timer = 0.0
-	last_level_prompt_wave = 0
 	enemies.clear()
 	projectiles.clear()
 	effects.clear()
@@ -1435,13 +1473,19 @@ func _on_reset_confirmed() -> void:
 	quick_popup_timer = 0.0
 	time = 0.0
 	wave = 0
+	wave_clock = 0.0
+	run_level = 1
+	level_spawn_remaining = 0.0
+	level_clear_timer_active = false
+	level_clear_timer = 0.0
 	kills = 0
 	level_prompt_open = false
-	last_level_prompt_wave = 0
 	spawn_timer = 0.0
 	next_id = 1
 	best_wave = 0
+	best_level = 0
 	money_mult = 1.0
+	gameover_level = 0
 	selected_field_id = -1
 	selected_inv_key = ""
 	state = State.PREP
@@ -3090,6 +3134,31 @@ func _unit_to_save(unit: CAFighter, with_runtime: bool) -> Dictionary:
 	return data
 
 
+func _enemy_to_save(enemy: CAEnemy) -> Dictionary:
+	return {
+		"type_id": enemy.type_id,
+		"pos": [enemy.position.x, enemy.position.y],
+		"hp": enemy.hp,
+		"max_hp": enemy.max_hp,
+		"damage": enemy.damage,
+		"speed": enemy.speed,
+		"coin": enemy.coin,
+		"attack_timer": enemy.attack_timer,
+		"knockback": [enemy.knockback.x, enemy.knockback.y],
+		"jitter": enemy.jitter,
+	}
+
+
+func _pickup_to_save(pickup: Dictionary) -> Dictionary:
+	var pos: Vector2 = pickup["pos"]
+	return {
+		"kind": String(pickup.get("kind", "coin")),
+		"pos": [pos.x, pos.y],
+		"value": float(pickup.get("value", 0.0)),
+		"stat": String(pickup.get("stat", "")),
+	}
+
+
 func _save_progress() -> void:
 	if not is_node_ready():
 		return
@@ -3101,6 +3170,7 @@ func _save_progress() -> void:
 	var meta := {
 		"coins": coins + _coin_fly_value(),
 		"best_wave": best_wave,
+		"best_level": best_level,
 		"capsules_bought": capsules_bought,
 		"capsule_stock": capsule_stock,
 		"free_capsule_ready": free_capsule_ready,
@@ -3111,6 +3181,11 @@ func _save_progress() -> void:
 	var run_state := {
 		"phase": phase,
 		"time": time,
+		"run_level": run_level,
+		"wave_clock": wave_clock,
+		"level_spawn_remaining": level_spawn_remaining,
+		"level_clear_timer_active": level_clear_timer_active,
+		"level_clear_timer": level_clear_timer,
 		"kills": kills,
 		"spawn_timer": spawn_timer,
 		"level_prompt_open": level_prompt_open,
@@ -3124,11 +3199,19 @@ func _save_progress() -> void:
 	var inv: Array = []
 	for unit in inventory:
 		inv.append(_unit_to_save(unit, false))
+	var saved_enemies: Array = []
+	for enemy in enemies:
+		saved_enemies.append(_enemy_to_save(enemy))
+	var saved_pickups: Array = []
+	for pickup in pickups:
+		saved_pickups.append(_pickup_to_save(pickup))
 	CASaveData.write_save({
 		"meta": meta,
 		"state": run_state,
 		"party": party,
 		"inventory": inv,
+		"enemies": saved_enemies,
+		"pickups": saved_pickups,
 	})
 
 
@@ -3174,6 +3257,64 @@ func _saved_unit_position(raw) -> Vector2:
 	return Vector2(world_w * 0.5, world_h * 0.5)
 
 
+func _append_saved_enemy(raw) -> void:
+	if typeof(raw) != TYPE_DICTIONARY:
+		return
+	var type_id := String(raw.get("type_id", "grunt"))
+	if not CAConfig.ENEMIES["types"].has(type_id):
+		type_id = String(CAConfig.ENEMIES["types"].keys()[0])
+	var type_data: Dictionary = CAConfig.ENEMIES["types"][type_id]
+	var enemy := CAEnemy.new()
+	enemy.id = next_id
+	next_id += 1
+	enemy.type_id = type_id
+	enemy.position = _saved_unit_position(raw)
+	enemy.hp = maxf(1.0, float(raw.get("hp", 1.0)))
+	enemy.max_hp = maxf(enemy.hp, float(raw.get("max_hp", enemy.hp)))
+	enemy.damage = maxf(0.0, float(raw.get("damage", float(CAConfig.ENEMIES["base_damage"]) * float(type_data["dmg_mult"]))))
+	enemy.speed = maxf(0.0, float(raw.get("speed", float(CAConfig.ENEMIES["base_speed"]) * float(type_data["speed_mult"]) * float(CAConfig.GLOBAL["move_mult"]))))
+	enemy.coin = maxi(1, int(raw.get("coin", 1)))
+	enemy.radius = float(type_data["radius"])
+	enemy.shape = String(type_data["shape"])
+	enemy.color = type_data["color"]
+	enemy.attack_timer = maxf(0.0, float(raw.get("attack_timer", 0.0)))
+	enemy.jitter = float(raw.get("jitter", 0.0))
+	var kb = raw.get("knockback", null)
+	if typeof(kb) == TYPE_ARRAY and kb.size() >= 2:
+		enemy.knockback = Vector2(float(kb[0]), float(kb[1]))
+	enemies.append(enemy)
+
+
+func _append_saved_pickup(raw) -> void:
+	if typeof(raw) != TYPE_DICTIONARY:
+		return
+	var kind := String(raw.get("kind", "coin"))
+	var pos := _saved_unit_position(raw)
+	if kind == "coin":
+		pickups.append({
+			"kind": "coin",
+			"pos": pos,
+			"value": maxf(0.0, float(raw.get("value", 1.0))),
+			"stat": "",
+			"color": CAUi.GOLD,
+			"t": 0.0,
+		})
+	elif kind == "stat":
+		var stat := String(raw.get("stat", ""))
+		if not CAConfig.PICKUPS["stats"].has(stat):
+			return
+		var type_data: Dictionary = CAConfig.PICKUPS["stats"][stat]
+		pickups.append({
+			"kind": "stat",
+			"pos": pos,
+			"value": 0,
+			"stat": stat,
+			"color": type_data["color"],
+			"label": String(type_data["label"]),
+			"t": 0.0,
+		})
+
+
 func _load_progress() -> bool:
 	var data := CASaveData.read_save()
 	if data.is_empty():
@@ -3194,6 +3335,14 @@ func _load_progress() -> bool:
 	var raw_inventory = data.get("inventory", null)
 	if typeof(raw_inventory) == TYPE_ARRAY:
 		saved_inventory = raw_inventory
+	var saved_enemies: Array = []
+	var raw_enemies = data.get("enemies", null)
+	if typeof(raw_enemies) == TYPE_ARRAY:
+		saved_enemies = raw_enemies
+	var saved_pickups: Array = []
+	var raw_pickups = data.get("pickups", null)
+	if typeof(raw_pickups) == TYPE_ARRAY:
+		saved_pickups = raw_pickups
 
 	# Clear the in-memory session before applying the save.
 	field.clear()
@@ -3208,14 +3357,19 @@ func _load_progress() -> bool:
 	buffs = {"rage_until": 0.0, "volley_until": 0.0}
 	time = 0.0
 	wave = 0
+	wave_clock = 0.0
+	run_level = 1
+	level_spawn_remaining = 0.0
+	level_clear_timer_active = false
+	level_clear_timer = 0.0
 	kills = 0
 	spawn_timer = 0.0
 	level_prompt_open = false
-	last_level_prompt_wave = 0
 	next_id = 1
 	selected_field_id = -1
 	selected_inv_key = ""
-	gameover_wave = 0
+	gameover_level = 0
+	best_level = 0
 	state = State.PREP
 	status_override = ""
 	status_timer = 0.0
@@ -3234,6 +3388,7 @@ func _load_progress() -> bool:
 
 	coins = maxf(0.0, float(meta.get("coins", 0.0)))
 	best_wave = maxi(0, int(meta.get("best_wave", 0)))
+	best_level = maxi(0, int(meta.get("best_level", int(best_wave / _waves_per_level()))))
 	capsules_bought = maxi(0, int(meta.get("capsules_bought", 0)))
 	capsule_stock = maxi(0, int(meta.get("capsule_stock", 0)))
 	quick_buy = bool(meta.get("quick_buy", false))
@@ -3292,9 +3447,28 @@ func _load_progress() -> bool:
 	if saved_phase == "running" and not field.is_empty():
 		state = State.RUNNING
 		time = maxf(0.0, float(state_data.get("time", 0.0)))
-		wave = int(floor(time / maxf(0.1, float(CAConfig.ENEMIES["wave_time"]))))
 		kills = maxi(0, int(state_data.get("kills", 0)))
 		spawn_timer = maxf(0.0, float(state_data.get("spawn_timer", 0.0)))
+		var spawn_window := _spawn_window_seconds()
+		var wave_time := maxf(0.1, float(CAConfig.ENEMIES["wave_time"]))
+		if state_data.has("run_level"):
+			run_level = maxi(1, int(state_data.get("run_level", 1)))
+			wave_clock = maxf(0.0, float(state_data.get("wave_clock", 0.0)))
+			level_spawn_remaining = clampf(float(state_data.get("level_spawn_remaining", 0.0)), 0.0, spawn_window)
+			level_clear_timer_active = bool(state_data.get("level_clear_timer_active", false))
+			level_clear_timer = maxf(0.0, float(state_data.get("level_clear_timer", 0.0)))
+		else:
+			# Pre-clear-phase saves measured levels with the old time/wave clock.
+			wave_clock = maxf(0.0, time)
+			if bool(state_data.get("level_prompt_open", false)):
+				run_level = maxi(1, int(time / spawn_window))
+				level_spawn_remaining = 0.0
+			else:
+				run_level = int(wave_clock / spawn_window) + 1
+				level_spawn_remaining = maxf(0.0, spawn_window - fmod(wave_clock, spawn_window))
+			level_clear_timer_active = false
+			level_clear_timer = 0.0
+		wave = int(floor(wave_clock / wave_time))
 		if wave > best_wave:
 			best_wave = wave
 		_refresh_money_mult()
@@ -3306,9 +3480,11 @@ func _load_progress() -> bool:
 		run_buffs["crit"] = clampf(float(run_buffs["crit"]), 0.0, 0.5)
 		buffs["rage_until"] = maxf(0.0, float(state_data.get("rage_until", 0.0)))
 		buffs["volley_until"] = maxf(0.0, float(state_data.get("volley_until", 0.0)))
-		var per_level := _waves_per_level()
-		last_level_prompt_wave = int(wave / per_level) * per_level
-		if bool(state_data.get("level_prompt_open", false)) and wave > 0 and wave % per_level == 0:
+		for raw in saved_enemies:
+			_append_saved_enemy(raw)
+		for raw in saved_pickups:
+			_append_saved_pickup(raw)
+		if bool(state_data.get("level_prompt_open", false)):
 			_open_level_prompt()
 	else:
 		_clear_run_progress()
@@ -3364,12 +3540,11 @@ func _update_ui(delta: float) -> void:
 
 func _update_labels() -> void:
 	lbl_coins.text = _format_coin_amount(coins)
-	lbl_level.text = str(_run_level_number())
-	lbl_wave.text = "%d / %d" % [_wave_in_level(), _waves_per_level()]
+	lbl_level.text = str(run_level)
 	lbl_kills.text = str(kills)
 	lbl_team.text = "%d / %d" % [field.size(), _party_limit()]
 	lbl_money.text = "x%.2f" % money_mult
-	lbl_best.text = str(best_wave)
+	lbl_best.text = str(best_level)
 	lbl_capsule_count.text = "Bought %s" % CAUi.format_num(capsules_bought)
 	if _free_capsule_active():
 		lbl_price.text = "First free"
@@ -3389,7 +3564,14 @@ func _update_labels() -> void:
 	elif state == State.RUNNING and level_prompt_open:
 		lbl_status.text = "Level complete — extract the party or keep going."
 	elif state == State.RUNNING:
-		lbl_status.text = "Run in progress — buy capsules; party changes are prep-only."
+		if level_spawn_remaining > 0.0:
+			lbl_status.text = "Run in progress — buy capsules; party changes are prep-only."
+		elif not enemies.is_empty():
+			lbl_status.text = "Clear the remaining enemies to finish level %d." % run_level
+		elif level_clear_timer_active:
+			lbl_status.text = "Level clear — collect pickups (%.1f s)." % maxf(0.0, level_clear_timer)
+		else:
+			lbl_status.text = "Level clear."
 	else:
 		lbl_status.text = "Run over. Fallen characters are gone; continue to prep."
 

@@ -64,17 +64,19 @@ in CI instead, replace the artifact step with a Godot setup + export step.
 2. **RUNNING** — the flock roams and fights on its own. Capsules stay on sale
    (single or **10×**), but mid-run pulls go to the **inventory** — adding to
    the party is prep-only. Enemies drop coins and rare run boosts; the flock
-   bends to collect them.
-   After every **level** (3 waves by default) the run pauses at a checkpoint:
-   **Extract party** returns all fielded characters to the inventory and
-   ends/resets the run, or **Keep going** resumes for faster spawns and a
-   higher best-wave money multiplier.
+   bends to collect them. Each level has a finite spawn phase (3 hidden wave
+   lengths); after that spawning stops and the level cannot end until **every
+   living enemy is dead**. The last kill starts a **5-second pickup window**;
+   after it, the level-complete prompt offers **Extract party** (return all
+   fielded characters to the inventory and end/reset the run) or **Keep going**
+   (next level, faster scaling and a higher money multiplier). Wave numbers
+   are not shown on the HUD.
 3. **RUN OVER** — death is permanent: a fallen character is gone, and there is
    no revive. When the party is empty the run ends, spawning stops, and the
    **unfielded inventory** remains. A wipe is the only way to lose fielded
    characters; extraction is the safe exit.
-4. **Next run** starts at **level 1 / wave 0** again. Coins, unfielded roster,
-   skill-tree levels and the **best-wave money multiplier** persist.
+4. **Next run** starts at **level 1** again. Coins, unfielded roster, skill-tree
+   levels and the **best-level progression / money multiplier** persist.
 
 > There is no auto-buy and no auto-merge. The only automation is **Quick buy**.
 
@@ -89,8 +91,10 @@ money multiplier = 1 + best_wave * 0.06
 ```
 
 It is shown in the top bar and in the run-over summary, and it applies to every
-coin drop. Reaching a higher wave than ever before permanently speeds up capsule
-purchases, which is the incentive to push deeper instead of farming wave 0.
+coin drop. Wave numbers are hidden from the HUD; **BEST** shows the best level
+cleared, while the multiplier itself is driven by the internal best wave. Each
+level's spawn phase is 3 hidden waves of 18 s, and higher levels keep scaling
+enemy stats and spawn rates.
 
 The multiplier is tracked **exactly**: each enemy's base 1-coin drop banks
 `1 × money_mult × tree coin bonus` as a float, so the fractional part accumulates
@@ -109,7 +113,7 @@ rolled separately:
 
 After that, characters **gain XP by fighting**. Every living member of the
 party gets **1 XP for every enemy the party kills**; the next level costs
-`round(30 × 1.2 ^ (level − 1))` XP (30, 36, 43, 52, ...), so Lv1 → Lv2 is about
+`round(29 × 1.2 ^ (level − 1))` XP (29, 35, 42, 50, ...), so Lv1 → Lv2 is about
 one cleared run level. Levels raise HP, damage, attack speed, range (1% per
 level), crit and move speed; level 3 unlocks the second skill. Levels cap at
 **20** and the cap is displayed as **MAX** instead of the number 20. XP progress
@@ -263,21 +267,28 @@ progress bar, so availability is visible without opening the detail panel.
 
 ## Run levels & extraction
 
-- A run is split into **levels** made of **3 waves** each (18 s per wave;
-  `CAConfig.RUN.waves_per_level`). The top bar shows the current **LEVEL** and
-  **WAVE n / 3**; **BEST** stays the best absolute wave index used by the
-  money multiplier.
-- At the end of each level the run **pauses** and offers a choice:
+- A run is split into **levels**. Each level starts with a finite **spawn
+  phase** lasting `CAConfig.RUN.waves_per_level` hidden wave lengths (3 × 18 s
+  by default). During that phase enemies spawn at the usual scaling rate.
+  **Wave numbers are not shown on the HUD** — the top bar shows the current
+  **LEVEL** and **BEST** (best level cleared); the internal hidden wave count
+  still drives enemy scaling and the money multiplier.
+- When the spawn phase ends, spawning **stops**. The level stays active until
+  **every living enemy is dead**. Once the last enemy is killed, a **5-second
+  pickup window** (`CAConfig.RUN.clear_delay`) runs with no enemies and no
+  spawns, so the characters can keep roaming and collect coins/boosts. Only
+  after that window does the level-complete prompt appear.
+- The prompt pauses the run and offers:
   - **EXTRACT PARTY** — every fielded character goes back to the **inventory**
     with its level, XP and star tier. The run ends, enemies/projectiles/pickups
-    clear, run boosts and buffs reset, and run progression returns to level 1 /
-    wave 0. Coins, best wave, money multiplier, skill tree and unfielded
-    inventory are kept.
-  - **KEEP GOING** — the next level begins. Enemy spawn interval and spawn
-    count keep scaling with the wave, and every new best wave keeps raising
-    the money multiplier.
+    clear, run boosts and buffs reset, and run progression returns to level 1.
+    Coins, best level, money multiplier, skill tree and unfielded inventory are
+    kept.
+  - **KEEP GOING** — the next level begins with a fresh spawn phase. Enemy
+    spawn interval and spawn count keep scaling, and the money multiplier keeps
+    rising.
 - A total wipe still ends the run permanently (no extraction); extraction is
-  only offered at the level checkpoint while the party is alive.
+  only offered at the level-complete prompt while the party is alive.
 
 ## Death & game over
 
@@ -288,7 +299,7 @@ progress bar, so availability is visible without opening the detail panel.
   overlay appears. The **unfielded inventory is untouched**.
 - **Continue to prep** returns to the base; buy/open capsules, fill a new party
   from the survivors and any new pulls, then **START RUN** starts again at
-  level 1 / wave 0 while keeping the money multiplier and skill-tree levels.
+  level 1 while keeping the money multiplier and skill-tree levels.
 - The **party limit is 1 + the Party size skill-tree level (max 5)**. Capsules
   and the 10× bulk open are usable during a run (new characters go to the
   inventory); adding to the party, bench and manual merge are prep-only.
@@ -339,14 +350,17 @@ session and bought with coins; **Settings → Clear current progress** clears th
   storage permission), the status bar shows **“Browser storage unavailable —
   progress will not persist.”**
 - Saved state includes coins (including coins still flying to the counter),
-  best wave / money multiplier, capsule purchases and stock, a pending capsule
-  result, the free-capsule flag, Quick buy, skill-tree levels, every party and
-  inventory character, and an active run (time, kills, spawn timer, run boosts,
-  Rage/Volley timers, level prompt).
-- Loading an active run resumes it at the same time/wave with the party's HP,
-  position and ability timers. Enemies, projectiles, pickups and visual effects
-  are transient and clear/respawn. A pending capsule result goes to the
-  inventory. A save made on the game-over screen reopens in PREP.
+  best level + best wave / money multiplier, capsule purchases and stock, a
+  pending capsule result, the free-capsule flag, Quick buy, skill-tree levels,
+  every party and inventory character, and an active run: level, hidden wave
+  clock, spawn-window countdown, pickup-timer state, time, kills, spawn timer,
+  live enemies, ground pickups, run boosts, Rage/Volley timers and the level
+  prompt.
+- Loading an active run resumes it at the same level, hidden wave clock, spawn
+  countdown and pickup-timer state with the party's HP, position and ability
+  timers, plus the saved enemies and ground pickups. Projectiles and visual
+  effects are transient. A pending capsule result goes to the inventory. A save
+  made on the game-over screen reopens in PREP.
 - **Tolerant saves:** character records store only role/race ids and
   progression values (level, XP, stars) — never derived stats — so balance and
   stat changes recalculate automatically. Unknown roles/races fall back to the
@@ -357,7 +371,7 @@ session and bought with coins; **Settings → Clear current progress** clears th
   When changing the schema, bump `CASaveData.VERSION` and add a migration
   instead of deleting old progress.
 - **Settings → Clear current progress** asks for confirmation, resets the
-  session (coins, roster, skill tree, best wave, capsule purchases, Quick buy)
+  session (coins, roster, skill tree, best level, capsule purchases, Quick buy)
   and replaces the save with a fresh one.
 
 ## Tuning & extending
@@ -386,9 +400,12 @@ knockback), enemy scaling/types, money multiplier, caps.
   confirmation flow lives in `main.gd`'s roster/merging section
   (`_request_merge_for_unit`, `_find_any_merge_pair`, `_merge_result`); star
   stat multipliers are `CAConfig.TIER.stat_multipliers`.
-- **Run levels:** edit `CAConfig.RUN.waves_per_level` (3 waves per level). The
-  checkpoint, **EXTRACT PARTY** / **KEEP GOING** prompt and run-progress reset
-  live in `_open_level_prompt()`, `_on_extract_party()`, `_on_keep_going()` and
+- **Run levels:** edit `CAConfig.RUN.waves_per_level` (spawn-phase length in
+  hidden waves, 3 by default) and `CAConfig.RUN.clear_delay` (the 5 s pickup
+  window after the last enemy dies). The spawn window, last-enemy check,
+  **EXTRACT PARTY** / **KEEP GOING** prompt and run-progress reset live in
+  `_tick_run()`, `_update_level_clear()`, `_complete_level()`,
+  `_open_level_prompt()`, `_on_extract_party()`, `_on_keep_going()` and
   `_clear_run_progress()`.
 - **Skill tree:** edit `CAConfig.SKILL_TREE` (labels, descriptions, max levels,
   per-level costs). `main.gd` has `_party_limit()` / `_tree_*_mult()` for the
@@ -506,10 +523,11 @@ knockback), enemy scaling/types, money multiplier, caps.
   level ramp, the 5/5 party cap, the party-card cooldowns, the coin/boost
   pickups, the top-left RUN BOOSTS panel and the rare Lv5 capsule result.
 - **XP & star-tier progression (current build):**
-  - `CAFighter.xp_required()` is 30 / 36 / 43 / 52 / ... / 799 for levels 1–19
+  - `CAFighter.xp_required()` is 29 / 35 / 42 / 50 / ... / 772 for levels 1–19
     and 0 at the level-20 cap;
-  - granting 30 XP took a Lv1 Warrior to Lv2 (max HP 150 → 192); its next
-    requirement is 36 XP;
+  - granting 29 XP took a Lv1 Warrior to Lv2 (max HP 150 → 192); its next
+    requirement is 35 XP; a Lv1 hero in the natural level-1 clear got 29 kills
+    and reached Lv2;
   - a Lv20 Warrior has 592.85 HP, 45.79 damage, 0.3241 s attack interval,
     154.7 range, 33.5% crit and 218.24 move (Lv1: 150 HP, 11 damage, 0.72 s,
     130 range, 5% crit, 124 move);
@@ -523,17 +541,19 @@ knockback), enemy scaling/types, money multiplier, caps.
     step and chained them into one 2-star unit in three merges;
   - a Lv5 Warrior/Human measured exactly 1.25× / 1.5× / 2× the base HP, damage,
     attack speed, range, crit and move speed at 1 / 2 / 3 stars;
-  - a 90 s simulated run with three Lv3 heroes (53 kills) advanced all three
-    to Lv4 with 29 XP each.
 - **Run levels & extraction (current build):**
-  - the HUD starts at LEVEL 1, WAVE 1 / 3; crossing wave 3 paused the run with
-    a LEVEL 1 COMPLETE prompt and time did not advance while it was open;
-  - KEEP GOING resumed at LEVEL 2, WAVE 1 / 3;
-  - at the LEVEL 2 COMPLETE prompt (wave 6, multiplier x1.36), EXTRACT PARTY
-    returned all 5 fielded characters — Lv7 with their star tiers and 8 XP each
-    — to the inventory, cleared enemies/projectiles/pickups/run buffs, reset
-    time/wave/kills to 0, and kept coins 123.45, best wave 6, multiplier x1.36
-    and the skill-tree level; the next Start Run began at LEVEL 1, WAVE 1 / 3.
+  - the HUD shows LEVEL and BEST only; there is no WAVE label;
+  - a strong party with one Lv1 hero: the 54 s spawn phase produced 29 enemies;
+    one enemy was still alive when spawning stopped, so no prompt appeared;
+    killing it started a 5.00 s timer and the LEVEL 1 COMPLETE prompt appeared
+    5.05 s later;
+  - the Lv1 hero reached Lv2 exactly from those 29 kills (next requirement 35);
+  - at that prompt, EXTRACT PARTY returned all 5 fielded characters to the
+    inventory, reset time/run level/spawn window/timer/kills to 0, kept coins
+    153.61, best level 1, best wave 3, multiplier x1.18; the next Start Run
+    began at LEVEL 1 with a 54 s spawn window;
+  - forcing a wipe showed “Reached level 1 … (best level 1)” on game over, with
+    no wave text.
 - **Coin flight animation (current build):**
   - a 2.5-coin pickup left the balance at 10.0 immediately; after 0.16 s it
     was still 10.0, and after 0.33 s it was 12.5 with the flight queue empty;
@@ -543,11 +563,19 @@ knockback), enemy scaling/types, money multiplier, caps.
     end/extraction; an extraction during a pending 5.0 flight banked it
     (coins 21.25 → 26.25).
 - **Save/load (current build):**
-  - a saved run resumed as RUNNING with time 77.7, wave 4, kills 23, spawn
-    timer 1.2, best wave 4 / multiplier 1.24, coins 434.6 (including a 2.5
-    in-flight coin), capsule stock 2, Quick buy, both tree levels, 2 party
-    members with HP/position/timers, 4 inventory units (including the pending
-    capsule result), and restored run boosts and Rage/Volley timers;
+  - a version-2 run saved at t=20.00 (level 1, wave_clock 20, 34 s spawn window
+    remaining, 2 enemies, 3 pickups, best level 0) reloaded exactly: state
+    RUNNING, the same counters, 2 enemies and 3 pickups;
+  - continuing after that reload reached LEVEL 1 COMPLETE at 29 kills, and the
+    Lv1 hero became Lv2 (next requirement 35 XP);
+  - KEEP GOING; a save at t=74.55 in level 2 (wave_clock 66, 42 s spawn window
+    remaining, 3 enemies) reloaded with the same level-2 state;
+  - a save taken when the level-2 pickup timer was active (timer 5.00 s, no
+    enemies) reloaded with the timer still active and showed LEVEL 2 COMPLETE
+    after it ran out;
+  - old version-1 running saves without the new clear-phase fields loaded as
+    RUNNING with derived level 2, wave_clock 54.1 and a 53.9 s spawn window;
+    an old prompt-open save reopened the LEVEL 1 COMPLETE prompt;
   - Clear current progress reset memory and wrote a fresh save; reloading was
     fresh;
   - a synthetic version-99 save with an unknown role/race, level 99, tier 99,
