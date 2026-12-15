@@ -29,6 +29,7 @@ var _view_world := Rect2()
 var _hint_rect := Rect2()
 var _hint_visible := false
 var _hint_action := ""
+var hint_enabled := true
 var _props: Array = []
 
 var _backdrop_tex: GradientTexture2D
@@ -583,7 +584,7 @@ func _draw_run_buffs() -> void:
 func _draw_overlay_hints() -> void:
 	_hint_visible = false
 	_hint_action = ""
-	if game == null or not game.is_prep() or not game.field.is_empty():
+	if not hint_enabled or game == null or not game.is_prep() or not game.field.is_empty():
 		return
 	var has_inventory: bool = game._inv_total() > 0
 	_hint_action = "squad" if has_inventory else "capsules"

@@ -54,8 +54,7 @@ var run_level := 1
 var level_spawn_remaining := 0.0
 var level_clear_timer_active := false
 var level_clear_timer := 0.0
-var level_prompt_open := false
-var run_to_death := false
+var retreat_requested := false
 var kills := 0
 var spawn_timer := 0.0
 var next_id := 1
@@ -87,6 +86,7 @@ var tab_pages := {}
 var tab_buttons := {}
 var current_tab := "battle"
 var phase_panel: PanelContainer
+var btn_retreat: Button
 var battle_hud: PanelContainer
 var run_progress: ProgressBar
 var lbl_run_goal: Label
@@ -150,11 +150,6 @@ var tree_close: Button
 var tree_feedback: Label
 var tree_live_label: Label
 var tree_hint: Label
-var level_overlay: Control
-var level_title: Label
-var level_body: Label
-var run_mode_overlay: Control
-
 var gameover_overlay: Control
 var gameover_body: Label
 var result_overlay: Control
@@ -230,14 +225,9 @@ func _dismiss_active_overlay() -> bool:
 	if bulk_overlay != null and bulk_overlay.visible:
 		_on_bulk_continue()
 		return true
-	if run_mode_overlay != null and run_mode_overlay.visible:
-		_on_cancel_run_mode()
-		return true
 	if gameover_overlay != null and gameover_overlay.visible:
 		return false
 	if result_overlay != null and result_overlay.visible:
-		return false
-	if level_overlay != null and level_overlay.visible:
 		return false
 	if current_tab == "upgrades":
 		_on_close_tree()
@@ -285,33 +275,15 @@ func _style_primary_button(button: Button) -> void:
 	button.add_theme_color_override("font_pressed_color", Color(0.025, 0.075, 0.065))
 
 
-func _style_danger_button(button: Button) -> void:
-	button.add_theme_stylebox_override("normal", CAUi.style_panel(Color(0.20, 0.09, 0.12), Color(0.52, 0.21, 0.27), 16, 12))
-	button.add_theme_stylebox_override("hover", CAUi.style_panel(Color(0.29, 0.11, 0.15), CAUi.RED, 16, 12))
-	button.add_theme_stylebox_override("pressed", CAUi.style_panel(Color(0.37, 0.12, 0.17), CAUi.RED, 16, 12))
+func _style_retreat_button(button: Button) -> void:
+	button.add_theme_stylebox_override("normal", CAUi.style_panel(Color(0.16, 0.075, 0.10, 0.96), Color(0.46, 0.20, 0.25, 0.92), 14, 7))
+	button.add_theme_stylebox_override("hover", CAUi.style_panel(Color(0.24, 0.10, 0.13, 0.98), CAUi.RED, 14, 7))
+	button.add_theme_stylebox_override("pressed", CAUi.style_panel(Color(0.31, 0.11, 0.15, 0.98), CAUi.RED, 14, 7))
+	button.add_theme_stylebox_override("disabled", CAUi.style_panel(Color(0.075, 0.095, 0.115, 0.92), Color(0.30, 0.44, 0.39, 0.80), 14, 7))
 	button.add_theme_color_override("font_color", Color(1.0, 0.83, 0.84))
 	button.add_theme_color_override("font_hover_color", Color(1.0, 0.94, 0.94))
 	button.add_theme_color_override("font_pressed_color", Color(1.0, 0.94, 0.94))
-
-
-func _add_run_mode_option(parent: HBoxContainer, title: String, caption: String, caption_color: Color, danger: bool, tooltip: String, callback: Callable) -> Button:
-	var column := VBoxContainer.new()
-	column.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	column.add_theme_constant_override("separation", 6)
-	parent.add_child(column)
-	var button := _button(title, callback)
-	button.custom_minimum_size = Vector2(0, 48)
-	button.tooltip_text = tooltip
-	if danger:
-		_style_danger_button(button)
-	else:
-		_style_primary_button(button)
-	column.add_child(button)
-	var note := _label(caption, 11, caption_color)
-	note.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	note.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	column.add_child(note)
-	return button
+	button.add_theme_color_override("font_disabled_color", CAUi.GOLD)
 
 
 func _build_ui() -> void:
@@ -336,6 +308,7 @@ func _build_ui() -> void:
 	page_stack.clip_contents = true
 	root_box.add_child(page_stack)
 
+	_build_arena_background()
 	_build_battle_page()
 	_build_squad_page()
 	_build_capsules_page()
@@ -393,6 +366,15 @@ func _build_top_hud(parent: VBoxContainer) -> void:
 	phase_panel.tooltip_text = "CAMP is preparation. BATTLE means a run is live."
 	phase_panel.add_child(lbl_phase)
 	row.add_child(phase_panel)
+
+	btn_retreat = _button("RETREAT", _on_retreat_pressed)
+	btn_retreat.visible = false
+	btn_retreat.custom_minimum_size = Vector2(104, 0)
+	btn_retreat.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	btn_retreat.add_theme_font_size_override("font_size", 12)
+	btn_retreat.tooltip_text = "End this run after the current level finishes; the party extracts safely."
+	_style_retreat_button(btn_retreat)
+	row.add_child(btn_retreat)
 
 	var spacer := Control.new()
 	spacer.size_flags_horizontal = Control.SIZE_EXPAND_FILL
@@ -467,17 +449,31 @@ func _make_page(id: String) -> Control:
 	page.visible = false
 	page_stack.add_child(page)
 	tab_pages[id] = page
+	if id != "battle":
+		# Keep the live arena visible behind every management tab while
+		# preventing stray background clicks from changing the selection.
+		var scrim := ColorRect.new()
+		scrim.name = "Scrim"
+		scrim.color = Color(0.016, 0.027, 0.050, 0.50)
+		scrim.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+		scrim.mouse_filter = Control.MOUSE_FILTER_STOP
+		page.add_child(scrim)
 	return page
 
 
-func _build_battle_page() -> void:
-	var page := _make_page("battle")
-
+func _build_arena_background() -> void:
+	# The arena lives behind the tab pages for the whole session. The Battle
+	# page is a transparent layer for its HUD/controls, so the game remains
+	# visible while the player is in Squad, Capsules or Upgrades.
 	arena = CAArenaView.new()
 	arena.game = self
 	arena.custom_minimum_size = Vector2(400, 260)
 	arena.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	page.add_child(arena)
+	page_stack.add_child(arena)
+
+
+func _build_battle_page() -> void:
+	var page := _make_page("battle")
 
 	battle_hud = PanelContainer.new()
 	battle_hud.anchor_left = 0.0
@@ -491,7 +487,7 @@ func _build_battle_page() -> void:
 	battle_hud.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	battle_hud.add_theme_stylebox_override("panel", CAUi.style_panel(Color(0.040, 0.062, 0.098, 0.88), Color(0.24, 0.35, 0.43, 0.7), 16, 10))
 	battle_hud.visible = false
-	arena.add_child(battle_hud)
+	page.add_child(battle_hud)
 	var hud_box := VBoxContainer.new()
 	hud_box.add_theme_constant_override("separation", 6)
 	hud_box.mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -537,7 +533,7 @@ func _build_battle_page() -> void:
 	btn_start_run.grow_vertical = Control.GROW_DIRECTION_BEGIN
 	btn_start_run.add_theme_font_size_override("font_size", 18)
 	_style_primary_button(btn_start_run)
-	arena.add_child(btn_start_run)
+	page.add_child(btn_start_run)
 
 
 func _build_quick_popup(parent: Control) -> void:
@@ -969,6 +965,9 @@ func _select_tab(id: String, refresh: bool = true) -> void:
 		page.visible = String(key) == id
 	for key in tab_buttons.keys():
 		_style_tab_button(tab_buttons[key], String(key) == id)
+	if arena != null:
+		arena.hint_enabled = id == "battle"
+		arena.queue_redraw()
 	if id == "upgrades" and refresh:
 		_prepare_tree_page()
 	if refresh:
@@ -1149,114 +1148,6 @@ func _build_overlays() -> void:
 	bulk_continue.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	bulk_box.add_child(bulk_continue)
 
-	# run level checkpoint
-	level_overlay = Control.new()
-	level_overlay.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	level_overlay.mouse_filter = Control.MOUSE_FILTER_STOP
-	level_overlay.visible = false
-	add_child(level_overlay)
-
-	var level_dim := ColorRect.new()
-	level_dim.color = Color(0.0, 0.0, 0.0, 0.78)
-	level_dim.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	level_dim.mouse_filter = Control.MOUSE_FILTER_STOP
-	level_overlay.add_child(level_dim)
-
-	var level_center := CenterContainer.new()
-	level_center.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	level_overlay.add_child(level_center)
-
-	var level_panel := PanelContainer.new()
-	level_panel.custom_minimum_size = Vector2(620, 0)
-	level_center.add_child(level_panel)
-	var level_box := VBoxContainer.new()
-	level_box.add_theme_constant_override("separation", 10)
-	level_panel.add_child(level_box)
-
-	level_title = _label("LEVEL COMPLETE", 28, CAUi.ACCENT)
-	level_title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	level_box.add_child(level_title)
-
-	level_body = _label("", 13, CAUi.MUTED)
-	level_body.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	level_body.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	level_box.add_child(level_body)
-
-	var level_actions := HBoxContainer.new()
-	level_actions.add_theme_constant_override("separation", 8)
-	level_box.add_child(level_actions)
-	var extract_btn := _button("EXTRACT PARTY", _on_extract_party)
-	extract_btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	level_actions.add_child(extract_btn)
-	var keep_btn := _button("KEEP GOING", _on_keep_going)
-	keep_btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	level_actions.add_child(keep_btn)
-
-	# start-run mode choice
-	run_mode_overlay = Control.new()
-	run_mode_overlay.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	run_mode_overlay.mouse_filter = Control.MOUSE_FILTER_STOP
-	run_mode_overlay.visible = false
-	add_child(run_mode_overlay)
-
-	var run_mode_dim := ColorRect.new()
-	run_mode_dim.color = Color(0.0, 0.0, 0.0, 0.78)
-	run_mode_dim.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	run_mode_dim.mouse_filter = Control.MOUSE_FILTER_STOP
-	run_mode_dim.gui_input.connect(_on_overlay_backdrop_input.bind(_on_cancel_run_mode))
-	run_mode_overlay.add_child(run_mode_dim)
-
-	var run_mode_center := CenterContainer.new()
-	run_mode_center.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	run_mode_center.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	run_mode_overlay.add_child(run_mode_center)
-
-	var run_mode_panel := PanelContainer.new()
-	run_mode_panel.custom_minimum_size = Vector2(660, 0)
-	run_mode_center.add_child(run_mode_panel)
-	var run_mode_box := VBoxContainer.new()
-	run_mode_box.add_theme_constant_override("separation", 10)
-	run_mode_panel.add_child(run_mode_box)
-
-	var run_mode_title := _label("START RUN", 26, CAUi.ACCENT)
-	run_mode_title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	run_mode_box.add_child(run_mode_title)
-
-	var run_mode_body := _label("Extract after a cleared level, or risk the whole party to push deeper.", 12, CAUi.MUTED)
-	run_mode_body.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	run_mode_body.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	run_mode_box.add_child(run_mode_body)
-
-	var run_mode_columns := HBoxContainer.new()
-	run_mode_columns.add_theme_constant_override("separation", 12)
-	run_mode_box.add_child(run_mode_columns)
-	_add_run_mode_option(
-		run_mode_columns,
-		"REGULAR RUN",
-		"Extract after each cleared level, or keep going.",
-		CAUi.MUTED,
-		false,
-		"Every cleared level pauses and offers Extract Party or Keep Going.",
-		_on_start_run_regular
-	)
-	_add_run_mode_option(
-		run_mode_columns,
-		"RUN TO THE DEATH",
-		"No extraction. A wipe loses every fielded hero.",
-		CAUi.RED,
-		true,
-		"No level-complete prompts. The run continues until the whole party is wiped out.",
-		_on_start_run_to_death
-	)
-
-	var run_mode_cancel_row := HBoxContainer.new()
-	run_mode_cancel_row.alignment = BoxContainer.ALIGNMENT_CENTER
-	run_mode_box.add_child(run_mode_cancel_row)
-	var cancel_run_btn := _button("Cancel (Esc)", _on_cancel_run_mode)
-	cancel_run_btn.tooltip_text = "Return to prep without starting a run (Esc or click outside)."
-	cancel_run_btn.custom_minimum_size = Vector2(160, 0)
-	run_mode_cancel_row.add_child(cancel_run_btn)
-
 	# merge confirmation
 	merge_overlay = Control.new()
 	merge_overlay.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
@@ -1391,7 +1282,7 @@ func _tick(delta: float) -> void:
 	if quick_popup_timer <= 0.0 and quick_popup.visible:
 		quick_popup.visible = false
 
-	if state == State.RUNNING and not level_prompt_open:
+	if state == State.RUNNING:
 		_tick_run(delta)
 
 	_update_camera(delta)
@@ -1436,7 +1327,7 @@ func _sync_wave_clock() -> void:
 
 
 func _update_level_clear(delta: float) -> void:
-	if level_prompt_open or level_spawn_remaining > 0.0:
+	if level_spawn_remaining > 0.0:
 		return
 	if not enemies.is_empty():
 		level_clear_timer_active = false
@@ -1797,31 +1688,12 @@ func _on_start_run() -> void:
 	if field.is_empty():
 		_flash_status("Add at least one character to the party first.")
 		return
-	run_mode_overlay.visible = true
+	_start_run()
 
 
-func _on_start_run_regular() -> void:
-	if state != State.PREP:
-		return
-	run_mode_overlay.visible = false
-	_start_run(false)
-
-
-func _on_start_run_to_death() -> void:
-	if state != State.PREP:
-		return
-	run_mode_overlay.visible = false
-	_start_run(true)
-
-
-func _on_cancel_run_mode() -> void:
-	run_mode_overlay.visible = false
-
-
-func _start_run(p_run_to_death: bool = false) -> void:
+func _start_run() -> void:
 	_flush_coin_fly()
-	run_mode_overlay.visible = false
-	run_to_death = p_run_to_death
+	retreat_requested = false
 	state = State.RUNNING
 	time = 0.0
 	wave = 0
@@ -1830,8 +1702,6 @@ func _start_run(p_run_to_death: bool = false) -> void:
 	level_spawn_remaining = _spawn_window_seconds()
 	level_clear_timer_active = false
 	level_clear_timer = 0.0
-	level_prompt_open = false
-	level_overlay.visible = false
 	kills = 0
 	spawn_timer = float(CAConfig.ENEMIES["first_spawn_delay"])
 	enemies.clear()
@@ -1850,7 +1720,7 @@ func _start_run(p_run_to_death: bool = false) -> void:
 		f.skill1_timer = randf_range(0.0, 1.5)
 		f.skill3_timer = randf_range(0.0, 2.5)
 	_reset_flock()
-	_flash_status("Run to the death started — level 1." if run_to_death else "Run started — level 1.")
+	_flash_status("Run started — level 1.")
 	_refresh_ui()
 	if current_tab != "battle":
 		_select_tab("battle")
@@ -1867,6 +1737,7 @@ func _end_run() -> void:
 		return
 	_flush_coin_fly()
 	state = State.GAMEOVER
+	retreat_requested = false
 	gameover_level = run_level
 	level_clear_timer_active = false
 	level_clear_timer = 0.0
@@ -1888,8 +1759,6 @@ func _end_run() -> void:
 	result_overlay.visible = false
 	bulk_overlay.visible = false
 	merge_overlay.visible = false
-	level_prompt_open = false
-	level_overlay.visible = false
 	merge_pending = {}
 	merge_all_mode = false
 	merge_all_done = 0
@@ -1916,8 +1785,6 @@ func _end_run() -> void:
 
 func _on_continue() -> void:
 	gameover_overlay.visible = false
-	level_prompt_open = false
-	level_overlay.visible = false
 	state = State.PREP
 	_clear_run_progress()
 	_reset_free_capsule_eligibility()
@@ -1935,8 +1802,6 @@ func _spawn_window_seconds() -> float:
 
 
 func _advance_to_next_level() -> void:
-	level_prompt_open = false
-	level_overlay.visible = false
 	run_level += 1
 	level_spawn_remaining = _spawn_window_seconds()
 	level_clear_timer_active = false
@@ -1948,31 +1813,8 @@ func _complete_level() -> void:
 	level_clear_timer_active = false
 	level_clear_timer = 0.0
 	best_level = maxi(best_level, run_level)
-	if run_to_death:
-		_advance_to_next_level()
-		_flash_status("Level %d — keep going." % run_level)
-		_refresh_ui()
-	else:
-		_open_level_prompt()
-	_save_progress()
-
-
-func _open_level_prompt() -> void:
-	level_prompt_open = true
-	best_level = maxi(best_level, run_level)
-	level_title.text = "LEVEL %d COMPLETE" % run_level
-	level_body.text = "Extract your %d fielded character%s to the inventory with their XP, levels and stars intact. This ends the run and resets its level progression.\n\nOr keep going into level %d: enemy spawns keep climbing and the money multiplier keeps rising as you push deeper (now x%.2f). Coins, best level, skill-tree upgrades and the inventory are kept either way." % [
-		field.size(),
-		"" if field.size() == 1 else "s",
-		run_level + 1,
-		money_mult,
-	]
-	level_overlay.visible = true
-	_refresh_ui()
-
-
-func _on_keep_going() -> void:
-	if not level_prompt_open:
+	if retreat_requested:
+		_finish_retreat()
 		return
 	_advance_to_next_level()
 	_flash_status("Level %d — keep going." % run_level)
@@ -1980,9 +1822,19 @@ func _on_keep_going() -> void:
 	_save_progress()
 
 
-func _on_extract_party() -> void:
-	if state != State.RUNNING or not level_prompt_open or run_to_death:
+func _on_retreat_pressed() -> void:
+	if state != State.RUNNING or retreat_requested:
 		return
+	retreat_requested = true
+	_flash_status("Retreat ordered — finish level %d, then extract." % run_level)
+	_refresh_ui()
+	_save_progress()
+
+
+func _finish_retreat() -> void:
+	if state != State.RUNNING:
+		return
+	var finished_level := run_level
 	var extracted := field.size()
 	for f in field:
 		_inventory_add(f.role, f.race, f.level, f.tier, f.xp)
@@ -1990,8 +1842,6 @@ func _on_extract_party() -> void:
 	if not pending.is_empty():
 		_inventory_add(String(pending["role"]), String(pending["race"]), int(pending["level"]), int(pending.get("tier", 0)), float(pending.get("xp", 0.0)))
 		pending = {}
-	level_prompt_open = false
-	level_overlay.visible = false
 	result_overlay.visible = false
 	bulk_overlay.visible = false
 	merge_overlay.visible = false
@@ -2004,7 +1854,7 @@ func _on_extract_party() -> void:
 	field_dirty = true
 	inv_dirty = true
 	detail_dirty = true
-	_flash_status("Extracted %d character%s — run reset." % [extracted, "" if extracted == 1 else "s"])
+	_flash_status("Retreat complete at level %d — extracted %d character%s." % [finished_level, extracted, "" if extracted == 1 else "s"])
 	_reset_flock()
 	_refresh_ui()
 	_save_progress()
@@ -2028,7 +1878,7 @@ func _clear_run_progress() -> void:
 	_reset_run_buffs()
 	buffs["rage_until"] = 0.0
 	buffs["volley_until"] = 0.0
-	run_to_death = false
+	retreat_requested = false
 
 
 func _on_settings_menu_pressed(id: int) -> void:
@@ -2069,8 +1919,7 @@ func _on_reset_confirmed() -> void:
 	level_clear_timer_active = false
 	level_clear_timer = 0.0
 	kills = 0
-	level_prompt_open = false
-	run_to_death = false
+	retreat_requested = false
 	spawn_timer = 0.0
 	next_id = 1
 	best_wave = 0
@@ -2086,8 +1935,6 @@ func _on_reset_confirmed() -> void:
 	result_overlay.visible = false
 	bulk_overlay.visible = false
 	merge_overlay.visible = false
-	level_overlay.visible = false
-	run_mode_overlay.visible = false
 	coin_fly.clear()
 	merge_pending = {}
 	merge_all_mode = false
@@ -4292,8 +4139,7 @@ func _save_progress() -> void:
 		"level_clear_timer": level_clear_timer,
 		"kills": kills,
 		"spawn_timer": spawn_timer,
-		"level_prompt_open": level_prompt_open,
-		"run_to_death": run_to_death,
+		"retreat_requested": retreat_requested,
 		"rage_until": float(buffs["rage_until"]),
 		"volley_until": float(buffs["volley_until"]),
 		"run_buffs": run_buffs.duplicate(true),
@@ -4469,8 +4315,7 @@ func _load_progress() -> bool:
 	level_clear_timer = 0.0
 	kills = 0
 	spawn_timer = 0.0
-	level_prompt_open = false
-	run_to_death = false
+	retreat_requested = false
 	next_id = 1
 	selected_field_id = -1
 	selected_inv_key = ""
@@ -4485,8 +4330,6 @@ func _load_progress() -> bool:
 	result_overlay.visible = false
 	bulk_overlay.visible = false
 	merge_overlay.visible = false
-	level_overlay.visible = false
-	run_mode_overlay.visible = false
 	merge_pending = {}
 	merge_all_mode = false
 	merge_all_done = 0
@@ -4548,7 +4391,7 @@ func _load_progress() -> bool:
 
 	if saved_phase == "running" and not field.is_empty():
 		state = State.RUNNING
-		run_to_death = bool(state_data.get("run_to_death", false))
+		retreat_requested = bool(state_data.get("retreat_requested", false))
 		time = maxf(0.0, float(state_data.get("time", 0.0)))
 		kills = maxi(0, int(state_data.get("kills", 0)))
 		spawn_timer = maxf(0.0, float(state_data.get("spawn_timer", 0.0)))
@@ -4587,8 +4430,6 @@ func _load_progress() -> bool:
 			_append_saved_enemy(raw)
 		for raw in saved_pickups:
 			_append_saved_pickup(raw)
-		if bool(state_data.get("level_prompt_open", false)):
-			_open_level_prompt()
 	else:
 		_clear_run_progress()
 		_refresh_money_mult()
@@ -4678,9 +4519,9 @@ func _update_labels() -> void:
 	if state == State.PREP:
 		lbl_phase.text = "CAMP"
 		lbl_phase.add_theme_color_override("font_color", CAUi.ACCENT)
-	elif state == State.RUNNING and run_to_death:
-		lbl_phase.text = "TO THE DEATH"
-		lbl_phase.add_theme_color_override("font_color", CAUi.RED)
+	elif state == State.RUNNING and retreat_requested:
+		lbl_phase.text = "RETREATING"
+		lbl_phase.add_theme_color_override("font_color", CAUi.GOLD)
 	elif state == State.RUNNING:
 		lbl_phase.text = "BATTLE"
 		lbl_phase.add_theme_color_override("font_color", CAUi.GREEN)
@@ -4696,6 +4537,16 @@ func _update_labels() -> void:
 	status_panel.visible = status_override != ""
 	if status_override != "":
 		lbl_status.text = status_override
+
+	var phase_tip := "CAMP is preparation. BATTLE means a run is live."
+	if state == State.RUNNING and retreat_requested:
+		phase_tip = "RETREATING — no new levels; finish this level's waves, then the party extracts."
+	elif state == State.GAMEOVER:
+		phase_tip = "RUN ENDED — the run is over."
+	elif state == State.PREP:
+		phase_tip = "CAMP — prepare a party and start a run."
+	lbl_phase.tooltip_text = phase_tip
+	phase_panel.tooltip_text = phase_tip
 
 
 func _run_progress_ratio() -> float:
@@ -4714,6 +4565,14 @@ func _run_progress_ratio() -> float:
 func _run_goal_text() -> String:
 	if state != State.RUNNING:
 		return ""
+	if retreat_requested:
+		if level_spawn_remaining > 0.0:
+			return "Retreating — finish the final waves"
+		if not enemies.is_empty():
+			return "Retreating — clear the remaining enemies"
+		if level_clear_timer_active:
+			return "Retreating — extract in %.1f s" % maxf(0.0, level_clear_timer)
+		return "Retreating — finishing level %d" % run_level
 	if level_spawn_remaining > 0.0:
 		return "Defeat the incoming enemies"
 	if not enemies.is_empty():
@@ -4760,9 +4619,11 @@ func _update_buttons() -> void:
 	btn_open.tooltip_text = "Open your ready capsule." if capsule_stock == 1 else "Open your %d ready capsules." % capsule_stock
 	capsule_visual.set_ready(capsule_stock > 0)
 
+	btn_retreat.visible = state == State.RUNNING and not retreat_requested
+	btn_retreat.disabled = state != State.RUNNING
 	btn_start_run.disabled = state != State.PREP or field.is_empty()
 	btn_start_run.visible = state == State.PREP and not field.is_empty()
-	btn_start_run.tooltip_text = "Add at least one character to the party first." if field.is_empty() else "Choose Regular Run or Run to the Death."
+	btn_start_run.tooltip_text = "Add at least one character to the party first." if field.is_empty() else "Start an endless run. Retreat later to finish the current level and extract safely."
 	btn_merge_all.disabled = state != State.PREP
 	btn_merge_all.tooltip_text = "Merge every available duplicate one pair at a time." if state == State.PREP else "Merging is available during prep only."
 

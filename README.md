@@ -68,37 +68,42 @@ in CI instead, replace the artifact step with a Godot setup + export step.
    where only the centre node is available at first. The Upgrades tab panel
    sizes itself around the revealed nodes, shows the next hidden ring as inert
    `?` cells, and buying a node reveals the upgrades next to it.
-2. **RUNNING (BATTLE)** — the flock roams and fights on its own. Capsules stay on sale
-   (single or **10×**), but mid-run pulls go to the **inventory** — adding to
-   the party is prep-only. Enemies drop coins and rare run boosts; the flock
-   bends to collect them. Each level has a finite spawn phase (3 hidden wave
-   lengths); after that spawning stops and the level cannot end until **every
-   living enemy is dead**. The last kill starts a **5-second pickup window**;
-   after it, the level-complete prompt offers **Extract party** (return all
-   fielded characters to the inventory and end/reset the run) or **Keep going**
-   (next level, faster scaling and a higher money multiplier). Wave numbers
-   are not shown on the HUD.
+2. **RUNNING (BATTLE)** — pressing START RUN starts at level 1 immediately; there
+   is no mode chooser and no pause between levels. The flock roams and fights
+   on its own. Capsules stay on sale (single or **10×**), but mid-run pulls go
+   to the **inventory** — adding to the party is prep-only. Enemies drop coins
+   and rare run boosts; the flock bends to collect them. Each level has a
+   finite spawn phase (3 hidden wave lengths); after that spawning stops and
+   the level cannot end until **every living enemy is dead**. The last kill
+   starts a **5-second pickup window**, after which the level completes and the
+   next level starts automatically. Wave numbers are not shown on the HUD. At
+   any time during a run, click **RETREAT** in the top HUD (available on every
+   tab): no new levels start, but the current level's remaining waves still
+   spawn and are fought; when that level completes, the party extracts safely,
+   the inventory is kept, and the run resets.
 3. **RUN OVER (RUN ENDED)** — death is permanent: a fallen character is gone, and there is
    no revive. When the party is empty the run ends, spawning stops, and the
    **unfielded inventory** remains. A wipe is the only way to lose fielded
-   characters; extraction is the safe exit.
+   characters; Retreat is the safe exit.
 4. **Next run** starts at **level 1** again. Coins, unfielded roster, skill-tree
    upgrades and the **best-level progression / money multiplier** persist.
 
 > There is no auto-buy and no auto-merge. The only automation is **Quick buy**.
 
-![Squad tab: party, inventory and hero detail](preview_prep.png)
+![Squad tab during a live run: party, inventory and hero detail](preview_prep.png)
 
 ## Interface & view
 
-The HUD is built for a casual/idle loop: a slim integrated top bar and four
-bottom tabs, with the arena filling the **Battle** tab instead of sitting beside
-permanent management panels.
+The HUD is built for a casual/idle loop: a slim integrated top bar, four bottom
+tabs, and a live arena that stays visible behind all of them. The **Battle** tab
+has the arena as its whole focus; the other tabs sit over it with a
+semi-transparent scrim.
 
-- **Top HUD** — brand, phase chip, **COINS**, **COIN BONUS**, **BEST** and
-  Settings. The phase chip reads **CAMP** for prep, **BATTLE** for a regular run,
-  **TO THE DEATH** for a death run and **RUN ENDED** after a wipe. Short action
-  messages are transient toasts rather than a permanently filled status strip.
+- **Top HUD** — brand, phase chip, **RETREAT** during runs, **COINS**,
+  **COIN BONUS**, **BEST** and Settings. The phase chip reads **CAMP** for prep,
+  **BATTLE** for a run, **RETREATING** after a retreat order and **RUN ENDED**
+  after a wipe. Short action messages are transient toasts rather than a
+  permanently filled status strip.
 - **Battle** (default tab) — the full-bleed 2.5D arena. With no fielded party it
   shows one clear call to action for Capsules (or Squad); once a party exists, a
   large **START RUN** button sits at the bottom. During a run a compact
@@ -118,7 +123,9 @@ on it with ground shadows, and entities are y-sorted. Click/tap positions are
 converted back through the inverse projection, and fighter selection tests the
 visible upright avatar rather than only its ground footprint. Coins fly to the
 global COINS chip and Quick buy rewards are a global popup, so both work from
-any tab.
+any tab. The arena stays mounted behind every tab (dimmed by a translucent
+scrim on Squad, Capsules and Upgrades); Battle is a transparent control layer
+over it, so the fight remains visible and alive while browsing.
 
 ## Money multiplier
 
@@ -203,9 +210,9 @@ reads **Quick buy: On / Off** so its state is visible without hovering.
 | Orc `O` | +20% damage |
 | Dwarf `D` | +20% damage resistance |
 
-![Capsules tab: 10 capsules ready](preview_bulk_ready.png)
-![10 capsule results, best first](preview_bulk.png)
-![Quick buy rewards popup](preview_quick.png)
+![Capsules tab during a live run: 10 capsules ready](preview_bulk_ready.png)
+![10 capsule results, best first, while the run stays live](preview_bulk.png)
+![Quick buy rewards popup over the live Capsules tab](preview_quick.png)
 
 ## Map, camera & flocking
 
@@ -330,17 +337,11 @@ progress bar, so availability is visible without opening the detail panel.
   totals appear in the **top-right RUN BOOSTS** panel in the arena. Boosts apply
   for the current run only and are cleared when it ends.
 
-## Run levels & extraction
+## Run levels, endless progression & retreat
 
-- Pressing **START RUN** asks how the run will be played:
-  - **REGULAR RUN** — every cleared level pauses and offers EXTRACT PARTY or
-    KEEP GOING.
-  - **RUN TO THE DEATH** — the level-complete prompt is skipped; after each
-    cleared level the run automatically advances to the next one and keeps
-    going until the whole party is wiped out. All fielded characters are lost
-   on the wipe. The top phase chip shows **TO THE DEATH**, and the mode is saved
-    with an active run.
-  - **CANCEL** returns to prep without starting.
+- **START RUN** starts level 1 immediately; there is no mode chooser. Every run
+  is endless until a wipe or a retreat order. Clearing a level automatically
+  starts the next one after the pickup window, with no prompt or pause.
 - A run is split into **levels**. Each level starts with a finite **spawn
   phase** lasting `CAConfig.RUN.waves_per_level` hidden wave lengths (3 × 18 s
   by default). During that phase enemies spawn at the usual scaling rate.
@@ -351,19 +352,22 @@ progress bar, so availability is visible without opening the detail panel.
 - When the spawn phase ends, spawning **stops**. The level stays active until
   **every living enemy is dead**. Once the last enemy is killed, a **5-second
   pickup window** (`CAConfig.RUN.clear_delay`) runs with no enemies and no
-  spawns, so the characters can keep roaming and collect coins/boosts. Only
-  after that window does the level-complete prompt appear.
-- The prompt pauses the run and offers:
-  - **EXTRACT PARTY** — every fielded character goes back to the **inventory**
-    with its level, XP and star tier. The run ends, enemies/projectiles/pickups
-    clear, run boosts and buffs reset, and run progression returns to level 1.
-    Coins, best level, money multiplier, skill tree and unfielded inventory are
-    kept.
-  - **KEEP GOING** — the next level begins with a fresh spawn phase. Enemy
-    spawn interval and spawn count keep scaling, and the money multiplier keeps
-    rising.
-- A total wipe still ends the run permanently (no extraction); extraction is
-  only offered at the level-complete prompt while the party is alive.
+  spawns, so the characters can keep roaming and collect coins/boosts. After
+  that window the level completes: the next level begins automatically unless a
+  retreat is pending.
+- **RETREAT** — the red top-HUD command is available for the whole run, on every
+  tab. It orders the run to end: no new levels start, but the current level's
+  remaining waves still spawn and are fought normally. When that level
+  completes, every fielded character goes to the **inventory** with its level,
+  XP and star tier; the run ends, enemies/projectiles/pickups clear, run boosts
+  and buffs reset, and progression returns to level 1. The Retreat command
+  disappears and the phase chip reads **RETREATING** while the order is pending.
+  Coins,
+  best level, money multiplier, skill tree and unfielded inventory are kept.
+- A total wipe still ends the run permanently and loses the fielded party; only
+  Retreat is the safe exit.
+
+![Battle tab: retreat ordered — finishing the current level before extraction](preview_retreat.png)
 
 ## Death & game over
 
@@ -382,9 +386,9 @@ progress bar, so availability is visible without opening the detail panel.
   capsule again only while coins are below 20; if you can afford one, no free
   capsule is granted. If any inventory spares remain, the normal price applies.
 
-![Upgrades tab: full skill grid](preview_tree.png)
+![Upgrades tab during a live run: full skill grid](preview_tree.png)
 ![Battle tab: a run in progress](preview.png)
-![Capsule result](preview_capsule.png)
+![Single capsule reveal during a live run](preview_capsule.png)
 ![Run over](preview_gameover.png)
 
 ## Skill tree (coin sink)
@@ -474,24 +478,22 @@ that is never drawn.
 - Conditionals stack with the flat upgrades (e.g. Human stride multiplies the
   Move speed line).
 - The tree can be opened **at any time, including mid-run**; purchases apply
-  immediately while the run continues behind the overlay. Owned nodes are
-  saved (see below), and **Settings → Clear current progress** clears them.
-- **Tabs and overlays never pause the game.** While a run is live, the
-  **Upgrades** tab, single capsule result and 10× results show a gold
-  **● RUNNING** line and the fight keeps advancing behind them. Only the Level
-  Complete prompt (Regular Run) waits for the party to be extracted or kept
-  going.
-- **Esc**, or clicking outside an overlay, closes the **10× results**,
-  **Start Run** chooser and **Merge** confirmation. **Esc** also returns from
-  the **Upgrades** tab to Battle. The single capsule result, Level Complete and
-  Run Over still need an explicit button choice; Esc does nothing there. The
-  close/cancel buttons show the Esc prompt.
+  immediately while the run continues behind the tab. Owned nodes are saved
+  (see below), and **Settings → Clear current progress** clears them.
+- **Tabs, overlays and level transitions never pause the game.** While a run is
+  live, the **Upgrades** tab, single capsule result and 10× results show a gold
+  **● RUNNING** line and the fight keeps advancing behind them. Only a wipe
+  ends the run before the player orders a retreat.
+- **Esc**, or clicking outside an overlay, closes the **10× results** and
+  **Merge** confirmation. **Esc** also returns from the **Upgrades** tab to
+  Battle. The single capsule result and Run Over still need an explicit button
+  choice; Esc does nothing there. The close/cancel buttons show the Esc prompt.
 
 ## Saving & settings
 
 - Progress **auto-saves to `user://capsule_arena_save.json` every 5 seconds**
   and immediately on key actions: capsule buys/opens/claims, merges, skill-tree
-  purchases, party changes, level checkpoints, Keep going, extraction, game
+  purchases, party changes, level advances, retreat orders, extraction, game
   over and Continue. On desktop the file is in Godot's user-data folder; the
   **Web build uses the same `user://` path, which Godot persists in the
   browser's IndexedDB** for that site/origin, so progress survives reloads and
@@ -505,8 +507,7 @@ that is never drawn.
   skill-tree nodes**, every party and inventory character, and an active run:
   level, hidden wave clock, spawn-window countdown, pickup-timer state, time,
   kills, spawn timer, live enemies, ground pickups, run boosts, Rage/Volley
-  timers, the level prompt and the chosen run mode (Regular / Run to the
-  Death).
+  timers and the pending **retreat order**.
 - Loading an active run resumes it at the same level, hidden wave clock, spawn
   countdown and pickup-timer state with the party's HP, position and ability
   timers, plus the saved enemies and ground pickups. Projectiles and visual
@@ -519,10 +520,12 @@ that is never drawn.
   clamp to current caps; if the party cap shrinks, extra party members move to
   the inventory; unknown skill-tree node ids are ignored and no effect line is
   loaded above its max level. The file carries `format`/`version` fields and a
-  migration hook in `CASaveData.migrate()`. The schema is **version 4**: the
-  tree is saved as the owned node ids in `meta.tree_owned` (revealed nodes are
-  derived on load), and older saves migrate their per-effect `tree_levels`
-  counts into owned node ids. When changing the schema, bump
+  migration hook in `CASaveData.migrate()`. The schema is **version 5**: the
+  tree is saved as owned node ids in `meta.tree_owned`, the pending retreat
+  order lives in `state.retreat_requested`, and older saves migrate their
+  per-effect `tree_levels` counts into owned node ids. New saves do not write
+  the legacy run-mode/prompt fields; the old prompt flag is kept only to derive
+  levels for pre-counter saves. When changing the schema, bump
   `CASaveData.VERSION` and add a migration instead of deleting old progress.
 - **Settings → Clear current progress** asks for confirmation, resets the
   session (coins, roster, skill tree, best level, capsule purchases, Quick buy)
@@ -561,9 +564,9 @@ knockback), enemy scaling/types, money multiplier, caps.
 - **Run levels:** edit `CAConfig.RUN.waves_per_level` (spawn-phase length in
   hidden waves, 3 by default) and `CAConfig.RUN.clear_delay` (the 5 s pickup
   window after the last enemy dies). The spawn window, last-enemy check,
-  **EXTRACT PARTY** / **KEEP GOING** prompt and run-progress reset live in
+  automatic next-level advance, Retreat order and run-progress reset live in
   `_tick_run()`, `_update_level_clear()`, `_complete_level()`,
-  `_open_level_prompt()`, `_on_extract_party()`, `_on_keep_going()` and
+  `_advance_to_next_level()`, `_on_retreat_pressed()`, `_finish_retreat()` and
   `_clear_run_progress()`.
 - **Skill tree:** `CAConfig.SKILL_EFFECTS` has one entry per effect line
   (`label`, `short` grid label, `desc`, `max_level`), and
@@ -621,7 +624,7 @@ knockback), enemy scaling/types, money multiplier, caps.
 | --- | --- |
 | [project.godot](project.godot) | Godot project (1280×900, GL Compatibility) |
 | [scenes/main.tscn](scenes/main.tscn) | Main Control scene |
-| [scripts/main.gd](scripts/main.gd) | States, economy, party, XP/levels, star merges and confirmations, run levels/extraction, skill tree, bulk capsules, boids, camera, pickups, combat, UI |
+| [scripts/main.gd](scripts/main.gd) | States, economy, party, XP/levels, star merges and confirmations, endless run levels/retreat, skill tree, bulk capsules, boids, camera, pickups, combat, UI |
 | [scripts/config.gd](scripts/config.gd) | **All balance numbers**, capsule drops, skill tree, pickups, world + flock |
 | [scripts/fighter.gd](scripts/fighter.gd) | Party character stats, XP, star tier + velocity |
 | [scripts/enemy.gd](scripts/enemy.gd) | Enemy data (incl. knockback) |
@@ -645,7 +648,26 @@ the build in which that check was made. Earlier UI checks that mention the old
 top bar, modal skill tree or flat arena describe previous layouts.
 
 - Headless `godot --headless --path . --quit` loads with no script errors.
-- **Tabbed HUD and 2.5D arena (current build):**
+- **Endless runs, Retreat and live background (current build):**
+  - Headless run checks: START RUN starts immediately with no mode chooser;
+    clearing a level auto-advances to the next level; a second Retreat click is
+    harmless; Retreat keeps the current level's waves spawning and leaves the run
+    RUNNING until that level completes, then extracts the fielded party to the
+    inventory, resets to level 1 and returns to CAMP; a wipe still ends the run
+    and hides the Retreat button.
+  - Windowed 1280×900 input checks: the empty-state hint and a visible upright
+    avatar both receive clicks through the transparent Battle page; the scrim on
+    Capsules blocks background arena clicks; clicking START RUN starts directly;
+    clicking the top-HUD Retreat orders extraction.
+  - Background captures show the live arena behind Squad, Capsules and Upgrades
+    under a 50% scrim; the phase chip reads **RETREATING** and the Retreat command
+    disappears after the order.
+  - New saves write version **5** with `state.retreat_requested` and no
+    run-mode/prompt fields. A running save reloaded with the order intact; v4
+    migration adds a default retreat field.
+  - The complete Upgrades grid still fits at 550×550 in an 842×715 panel, and
+    README previews were regenerated from the new UI and live backgrounds.
+- **Tabbed HUD and 2.5D arena (earlier build):**
   - Headless flow checks pass end to end: a new session opens on Battle; the
     empty-state hint click opens Capsules; a free capsule can be bought, opened,
     revealed and added straight to the party; Start Run opens the mode chooser;
@@ -663,7 +685,7 @@ top bar, modal skill tree or flat arena describe previous layouts.
     result/bulk/quick/run-over overlays) show no clipped cards. The complete
     11×11 Upgrades grid measured **550×550** in an **842×715** panel. The README
     preview PNGs were regenerated from the new UI.
-- **Balance retune (current build, headless):**
+- **Balance retune (earlier build, headless):**
   - Enemy scaling relaxed in `CAConfig.ENEMIES`: `hp_growth` 1.10 → 1.07,
     `damage_growth` 1.12 → 1.09, `spawn_interval_min` 0.35 → 0.50,
     `spawn_count_every` 7 → 10.
@@ -689,7 +711,7 @@ top bar, modal skill tree or flat arena describe previous layouts.
     16–17), so level/star investment buys income, not depth. The next lever is
     bounding the per-spawn count so the wall is set by survival instead of the
     spawn rate.
-- **Invisible-grid skill tree (current build, headless):**
+- **Invisible-grid skill tree (earlier build, headless):**
   - `CAConfig.SKILL_GRID` holds 28 nodes in 9 effect lines, total cost
     **9,110**; `CAConfig.validate_skill_grid()` reports no problems, every
     effect's nodes are contiguous levels 1..max_level, and all 28 nodes are
@@ -745,11 +767,11 @@ top bar, modal skill tree or flat arena describe previous layouts.
   - v4 save round-trip restored the owned nodes, party limit, fielded character
     and post-purchase coins; the v3 `tree_levels` migration still grants the
     first N nodes of each effect, so migrated prefixes satisfy the order rule.
-- **Arena hint and copy fixes (current build, headless):** the empty-prep arena
+- **Arena hint and copy fixes (earlier build, headless):** the empty-prep arena
   hint points to **OPEN** instead of **BUY** when a capsule is in stock; the
   COIN MULT tooltip names the hidden best wave; the reset dialog and
   level-complete copy say **skill-tree upgrades**.
-- **Free capsule & flat price (current build, headless):** a fresh game started
+- **Free capsule & flat price (earlier build, headless):** a fresh game started
   at `coins=0` with the entitlement armed and the single price 0; buying
   consumed it (`bought=1`, next price 20, BUY 10 200). At 19 coins it was still
   active; at 20 coins it was inactive and the entitlement was cleared, and
@@ -813,7 +835,7 @@ top bar, modal skill tree or flat arena describe previous layouts.
 - A mixed party (various-level demo) was rendered to check the grey→green→gold
   level ramp, the 5/5 party cap, the party-card cooldowns, the coin/boost
   pickups, the top-left RUN BOOSTS panel and the rare Lv5 capsule result.
-- **XP & star-tier progression (current build):**
+- **XP & star-tier progression (earlier build):**
   - `CAFighter.xp_required()` is 29 / 35 / 42 / 50 / ... / 772 for levels 1–19
     and 0 at the level-20 cap;
   - XP gain multipliers for 1–5 party members measured 0.9 / 0.8 / 0.7 / 0.6 /
@@ -834,7 +856,7 @@ top bar, modal skill tree or flat arena describe previous layouts.
     step and chained them into one 2-star unit in three merges;
   - a Lv5 Warrior/Human measured exactly 1.25× / 1.5× / 2× the base HP, damage,
     attack speed, range, crit and move speed at 1 / 2 / 3 stars;
-- **Run levels & extraction (current build):**
+- **Run levels & extraction (earlier build):**
   - the HUD shows LEVEL and BEST only; there is no WAVE label;
   - a strong party with one Lv1 hero: the 54 s spawn phase produced 29 enemies;
     one enemy was still alive when spawning stopped, so no prompt appeared;
@@ -854,7 +876,7 @@ top bar, modal skill tree or flat arena describe previous layouts.
   - RUN TO THE DEATH set the phase strip to **TO THE DEATH**, and after the
     same level clear it auto-advanced to LEVEL 2 with no prompt and no
     extraction overlay (run_to_death=true, best level 1, 54 s spawn window).
-- **Coin flight animation (current build):**
+- **Coin flight animation (earlier build):**
   - a 2.5-coin pickup left the balance at 10.0 immediately; after 0.16 s it
     was still 10.0, and after 0.33 s it was 12.5 with the flight queue empty;
   - the path started at the pickup, ended at the COINS label centre, and its
@@ -862,7 +884,7 @@ top bar, modal skill tree or flat arena describe previous layouts.
   - two pending flights (3.5 + 1.25) were banked by the flush path used at run
     end/extraction; an extraction during a pending 5.0 flight banked it
     (coins 21.25 → 26.25).
-- **Save/load (current build):**
+- **Save/load (earlier build):**
   - a run saved at t=20.00 (level 1, wave_clock 20, 34 s spawn window
     remaining, 2 enemies, 3 pickups, best level 0) reloaded exactly: state
     RUNNING, the same counters, 2 enemies and 3 pickups;

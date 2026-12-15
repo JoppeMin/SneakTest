@@ -9,7 +9,7 @@ extends RefCounted
 ## never derived stats, so stat/balance changes recalculate automatically.
 
 const FORMAT := "capsule_arena"
-const VERSION := 4
+const VERSION := 5
 const SAVE_PATH := "user://capsule_arena_save.json"
 const AUTOSAVE_SECONDS := 5.0
 
@@ -98,6 +98,16 @@ static func migrate(data: Dictionary) -> Dictionary:
 				meta_v4["tree_owned"] = owned
 			meta_v4.erase("tree_levels")
 		version = 4
+	if version < 5:
+		# v4 could select a death run and showed a prompt at each cleared level.
+		# v5 treats every run as endless and adds an explicit retreat order.
+		# Keep the legacy prompt flag: the loader still uses it only to derive
+		# run_level for pre-level-counter saves. Old mode flags are otherwise
+		# ignored; new saves do not write them.
+		var state_v5 = data.get("state", null)
+		if typeof(state_v5) == TYPE_DICTIONARY and not state_v5.has("retreat_requested"):
+			state_v5["retreat_requested"] = false
+		version = 5
 	if version < 1:
 		version = 1
 	data["version"] = version
