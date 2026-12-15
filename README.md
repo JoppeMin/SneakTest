@@ -909,14 +909,17 @@ top bar, modal skill tree or flat arena describe previous layouts.
     fallbacks/clamps; no progress was wiped. An earlier overflow case moved 2
     of 7 party members into the inventory when the cap was 5;
   - corrupt JSON fell back to a fresh session.
-- **Web build (rebuilt 2026-12-15, tabbed HUD):**
-  - served `docs/` locally and loaded it in headless Edge (1256×761 canvas):
-    the new Battle empty-state rendered; clicking **OPEN CAPSULES** switched to
-    the Capsules tab; the **FREE CAPSULE** button stockpiled the free pull (0
-    coins, Bought 1); **OPEN CAPSULE** revealed a Ranger; **Add to party**
-    enabled **START RUN** on the Battle tab;
-  - reloaded the page: the fielded Ranger and **START RUN** were still present,
-    confirming IndexedDB-backed `user://` persistence with the new tab shell;
-  - no script or asset-load errors were logged (the only console noise was the
-    headless-WebGL ReadPixels performance warning from taking screenshots).
+- **Web build (rebuilt 2026-12-15, live background + Retreat):**
+  - served `docs/` locally and loaded it in headless Edge at a 1280×900 viewport;
+    the empty-state flow worked: **OPEN CAPSULES** → **FREE CAPSULE** → **OPEN
+    CAPSULE** → **Add to party** → Battle → **START RUN** started directly with
+    no mode dialog;
+  - switched to Capsules during the run: the arena stayed visible behind the
+    scrim, the phase chip read **BATTLE**, and **RETREAT** was available in the
+    top HUD; clicking it changed the chip to **RETREATING**;
+  - reloaded the page: the running hero and the pending retreat order came back
+    (phase **RETREATING**, run HUD still active), confirming IndexedDB-backed
+    `user://` persistence of `state.retreat_requested`;
+  - no script or asset-load errors were logged (only the headless-WebGL
+    ReadPixels performance warning from screenshots).
 - The Web export loads (`index.wasm`/`index.pck` served, Godot boot screen).
