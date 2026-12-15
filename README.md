@@ -887,13 +887,14 @@ top bar, modal skill tree or flat arena describe previous layouts.
     fallbacks/clamps; no progress was wiped. An earlier overflow case moved 2
     of 7 party members into the inventory when the cap was 5;
   - corrupt JSON fell back to a fresh session.
-- **Web build (rebuilt 2026-12-15):**
-  - served `docs/` locally and loaded it in headless Edge; the game rendered
-    with the new top bar (no WAVE label) and the party header `0 / 1 · XP 100%`;
-  - clicked **Quick buy** and then the **FREE CAPSULE** button; a Warrior
-    appeared in the inventory with `XP 0 / 29` and the machine changed to
-    Bought 1 / Next 20;
-  - reloaded the page: **Progress loaded.**, Quick buy, the inventory Warrior,
-    Bought 1 and next price 20 were all restored (IndexedDB-backed `user://`
-    persistence works in the Web build).
+- **Web build (rebuilt 2026-12-15, tabbed HUD):**
+  - served `docs/` locally and loaded it in headless Edge (1256×761 canvas):
+    the new Battle empty-state rendered; clicking **OPEN CAPSULES** switched to
+    the Capsules tab; the **FREE CAPSULE** button stockpiled the free pull (0
+    coins, Bought 1); **OPEN CAPSULE** revealed a Ranger; **Add to party**
+    enabled **START RUN** on the Battle tab;
+  - reloaded the page: the fielded Ranger and **START RUN** were still present,
+    confirming IndexedDB-backed `user://` persistence with the new tab shell;
+  - no script or asset-load errors were logged (the only console noise was the
+    headless-WebGL ReadPixels performance warning from taking screenshots).
 - The Web export loads (`index.wasm`/`index.pck` served, Godot boot screen).
