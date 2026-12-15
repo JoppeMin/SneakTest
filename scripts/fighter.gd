@@ -62,13 +62,17 @@ func recompute_stats() -> void:
 	var power := 1.0 + float(CAConfig.LEVEL["power_step"]) * pow(l, float(CAConfig.LEVEL["power_exp"]))
 	var hp_power := 1.0 + float(CAConfig.LEVEL["hp_step"]) * pow(l, float(CAConfig.LEVEL["hp_exp"]))
 	var as_mult := 1.0 + float(CAConfig.LEVEL["as_step"]) * pow(l, float(CAConfig.LEVEL["as_exp"]))
+	var tier_mult := 1.0
+	var tier_mults: Array = CAConfig.TIER["stat_multipliers"]
+	if tier >= 0 and tier < tier_mults.size():
+		tier_mult = float(tier_mults[tier])
 
-	max_hp = float(base["hp"]) * hp_power
-	damage = float(base["damage"]) * power * float(race_data["damage"])
-	attack_interval = float(base["interval"]) / as_mult / float(race_data["attack_speed"])
-	attack_range = float(base["range"])
-	move_speed = float(base["move"]) * (1.0 + float(CAConfig.LEVEL["move_step"]) * l) * float(CAConfig.GLOBAL["move_mult"])
-	crit = minf(1.0, float(base["crit"]) + float(CAConfig.LEVEL["crit_step"]) * l)
+	max_hp = float(base["hp"]) * hp_power * tier_mult
+	damage = float(base["damage"]) * power * float(race_data["damage"]) * tier_mult
+	attack_interval = float(base["interval"]) / as_mult / float(race_data["attack_speed"]) / tier_mult
+	attack_range = float(base["range"]) * tier_mult
+	move_speed = float(base["move"]) * (1.0 + float(CAConfig.LEVEL["move_step"]) * l) * float(CAConfig.GLOBAL["move_mult"]) * tier_mult
+	crit = minf(1.0, (float(base["crit"]) + float(CAConfig.LEVEL["crit_step"]) * l) * tier_mult)
 	cooldown_mult = float(race_data["cooldown"])
 	damage_taken = float(race_data["damage_taken"])
 	skill1 = String(base["skill1"])

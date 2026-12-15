@@ -1713,7 +1713,7 @@ func _show_merge_preview(a_ref: Dictionary, b_ref: Dictionary) -> void:
 	var result_where := "field" if (String(a_ref["where"]) == "field" or String(b_ref["where"]) == "field") else "inventory"
 	merge_pending = {"a": a_ref, "b": b_ref, "result": result}
 	merge_title.text = ("MERGE ALL — STEP %d" % (merge_all_done + 1)) if merge_all_mode else "MERGE — CONFIRM"
-	merge_subtitle.text = "Merging consumes both characters. One star is added and the levels are averaged."
+	merge_subtitle.text = "Merging consumes both characters. One star is added and the levels are averaged. Star stat multipliers: 1 star ×1.25, 2 stars ×1.5, 3 stars ×2."
 	_fill_merge_slot(merge_slots[0], a, "CONSUMED · " + ("PARTY" if String(a_ref["where"]) == "field" else "INVENTORY"))
 	_fill_merge_slot(merge_slots[1], b, "CONSUMED · " + ("PARTY" if String(b_ref["where"]) == "field" else "INVENTORY"))
 	_fill_merge_slot(merge_slots[2], result, "NEW · " + ("PARTY" if result_where == "field" else "INVENTORY"))

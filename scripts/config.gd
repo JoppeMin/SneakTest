@@ -171,9 +171,12 @@ const XP := {
 
 ## Merge tiers. Every character starts at 0 stars; merging two characters of
 ## the same role, race and star tier adds one star, up to the max. The three
-## stars are always shown (filled stars are the current tier).
+## stars are always shown (filled stars are the current tier). The table below
+## multiplies every character stat (HP, damage, attack speed, range, crit,
+## movement) by tier; index 0 is the unmerged base character.
 const TIER := {
 	"max": 3,
+	"stat_multipliers": [1.0, 1.25, 1.5, 2.0],
 }
 
 const ROLES := {

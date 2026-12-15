@@ -208,6 +208,9 @@ progress bar, so availability is visible without opening the detail panel.
   race and star tier** (0 → 1 → 2 → 3 stars; level and XP may differ). The
   result gains one star and its level is the **rounded average of both
   characters' levels**; XP progress is averaged too.
+- **Star tier multiplies every character stat:** 1 star = **×1.25**, 2 stars =
+  **×1.5**, 3 stars = **×2.0** versus the original. This covers HP, damage,
+  attack speed, range, crit and move speed.
 - Merging **consumes both characters**. It opens a confirmation that shows the
   two consumed characters and the new character (level, stars, XP, and whether
   it stays on the field or goes to the inventory) before anything happens.
@@ -378,7 +381,8 @@ knockback), enemy scaling/types, money multiplier, caps.
 - **XP & stars:** edit `CAConfig.XP` (`per_kill`, `base_required`,
   `step_required`) and `CAConfig.TIER.max` (3 stars). The merge preview and
   confirmation flow lives in `main.gd`'s roster/merging section
-  (`_request_merge_for_unit`, `_find_any_merge_pair`, `_merge_result`).
+  (`_request_merge_for_unit`, `_find_any_merge_pair`, `_merge_result`); star
+  stat multipliers are `CAConfig.TIER.stat_multipliers`.
 - **Run levels:** edit `CAConfig.RUN.waves_per_level` (3 waves per level). The
   checkpoint, **EXTRACT PARTY** / **KEEP GOING** prompt and run-progress reset
   live in `_open_level_prompt()`, `_on_extract_party()`, `_on_keep_going()` and
@@ -511,6 +515,8 @@ knockback), enemy scaling/types, money multiplier, caps.
     Lv4, 1-star unit with XP 5 and full HP, consuming the inventory copy;
   - Merge all on four same-type 0-star units required one confirmation per
     step and chained them into one 2-star unit in three merges;
+  - a Lv5 Warrior/Human measured exactly 1.25× / 1.5× / 2× the base HP, damage,
+    attack speed, range, crit and move speed at 1 / 2 / 3 stars;
   - a 90 s simulated run with three Lv3 heroes (53 kills) advanced all three
     to Lv4 with 29 XP each.
 - **Run levels & extraction (current build):**
