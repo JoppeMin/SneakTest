@@ -990,7 +990,7 @@ func _roll_capsule() -> Dictionary:
 		"race": String(races[randi_range(0, races.size() - 1)]),
 		"level": _roll_capsule_level(),
 		"tier": 0,
-		"xp": 0,
+		"xp": 0.0,
 	}
 
 
@@ -1206,7 +1206,7 @@ func _on_result_add() -> void:
 	var race := String(pending["race"])
 	var level := int(pending["level"])
 	var tier := int(pending.get("tier", 0))
-	var xp := int(pending.get("xp", 0))
+	var xp := float(pending.get("xp", 0.0))
 	pending = {}
 	var fighter := _make_fighter(role, race, level, _random_central_pos(), tier, xp)
 	field.append(fighter)
@@ -1222,7 +1222,7 @@ func _on_result_add() -> void:
 func _on_result_bench() -> void:
 	if pending.is_empty():
 		return
-	_inventory_add(String(pending["role"]), String(pending["race"]), int(pending["level"]), int(pending.get("tier", 0)), int(pending.get("xp", 0)))
+	_inventory_add(String(pending["role"]), String(pending["race"]), int(pending["level"]), int(pending.get("tier", 0)), float(pending.get("xp", 0.0)))
 	pending = {}
 	result_overlay.visible = false
 	_refresh_ui()
@@ -1302,7 +1302,7 @@ func _end_run() -> void:
 	_reset_run_buffs()
 
 	if not pending.is_empty():
-		_inventory_add(String(pending["role"]), String(pending["race"]), int(pending["level"]), int(pending.get("tier", 0)), int(pending.get("xp", 0)))
+		_inventory_add(String(pending["role"]), String(pending["race"]), int(pending["level"]), int(pending.get("tier", 0)), float(pending.get("xp", 0.0)))
 		pending = {}
 	result_overlay.visible = false
 	bulk_overlay.visible = false
@@ -1399,7 +1399,7 @@ func _on_extract_party() -> void:
 		_inventory_add(f.role, f.race, f.level, f.tier, f.xp)
 	field.clear()
 	if not pending.is_empty():
-		_inventory_add(String(pending["role"]), String(pending["race"]), int(pending["level"]), int(pending.get("tier", 0)), int(pending.get("xp", 0)))
+		_inventory_add(String(pending["role"]), String(pending["race"]), int(pending["level"]), int(pending.get("tier", 0)), float(pending.get("xp", 0.0)))
 		pending = {}
 	level_prompt_open = false
 	level_overlay.visible = false
@@ -1512,17 +1512,17 @@ func _on_reset_confirmed() -> void:
 #  Roster / merging
 # ===========================================================================
 func _unit_key(u: CAFighter) -> String:
-	return "%s|%s|%d|%d|%d" % [u.role, u.race, u.tier, u.level, u.xp]
+	return "%s|%s|%d|%d|%.3f" % [u.role, u.race, u.tier, u.level, u.xp]
 
 
 func _parse_inv_key(key: String) -> Dictionary:
 	var parts := key.split("|")
 	if parts.size() < 5:
-		return {"role": "warrior", "race": "human", "tier": 0, "level": 1, "xp": 0}
-	return {"role": parts[0], "race": parts[1], "tier": int(parts[2]), "level": int(parts[3]), "xp": int(parts[4])}
+		return {"role": "warrior", "race": "human", "tier": 0, "level": 1, "xp": 0.0}
+	return {"role": parts[0], "race": parts[1], "tier": int(parts[2]), "level": int(parts[3]), "xp": float(parts[4])}
 
 
-func _inventory_add(role: String, race: String, level: int, tier: int = 0, xp: int = 0) -> CAFighter:
+func _inventory_add(role: String, race: String, level: int, tier: int = 0, xp: float = 0.0) -> CAFighter:
 	var unit := CAFighter.new(role, race, level, Vector2.ZERO, tier, xp)
 	inventory.append(unit)
 	free_capsule_ready = false
@@ -1557,7 +1557,7 @@ func _inv_total() -> int:
 	return inventory.size()
 
 
-func _make_fighter(role: String, race: String, level: int, position: Vector2, tier: int = 0, xp: int = 0) -> CAFighter:
+func _make_fighter(role: String, race: String, level: int, position: Vector2, tier: int = 0, xp: float = 0.0) -> CAFighter:
 	var fighter := CAFighter.new(role, race, level, position, tier, xp)
 	fighter.id = next_id
 	next_id += 1
@@ -1576,11 +1576,28 @@ func _xp_required_for_level(level: int) -> int:
 	return CAConfig.xp_required_for_level(level)
 
 
-func _xp_progress_text(level: int, xp: int) -> String:
+func _xp_gain_multiplier(party_size: int = -1) -> float:
+	var count := party_size
+	if count < 0:
+		count = 0
+		for f in field:
+			if f.alive:
+				count += 1
+	return clampf(
+		1.0 - float(CAConfig.XP["per_member_reduction"]) * float(count),
+		float(CAConfig.XP["min_gain_mult"]),
+		1.0
+	)
+
+
+func _xp_progress_text(level: int, xp: float) -> String:
 	var need := _xp_required_for_level(level)
 	if need <= 0:
 		return "MAX"
-	return "XP %d / %d" % [xp, need]
+	var shown := "%.1f" % xp
+	if absf(xp - round(xp)) < 0.05:
+		shown = str(int(round(xp)))
+	return "XP %s / %d" % [shown, need]
 
 
 func _unit_matches(a: CAFighter, b: CAFighter) -> bool:
@@ -1704,11 +1721,11 @@ func _merge_result(a: CAFighter, b: CAFighter) -> Dictionary:
 	var max_level := int(CAConfig.LEVEL["max"])
 	var new_tier := mini(int(CAConfig.TIER["max"]), a.tier + 1)
 	var new_level := clampi(int(round(float(a.level + b.level) * 0.5)), 1, max_level)
-	var new_xp := int(round(float(a.xp + b.xp) * 0.5))
+	var new_xp := (a.xp + b.xp) * 0.5
 	if new_level >= max_level:
-		new_xp = 0
+		new_xp = 0.0
 	else:
-		new_xp = clampi(new_xp, 0, maxi(0, _xp_required_for_level(new_level) - 1))
+		new_xp = clampf(new_xp, 0.0, maxf(0.0, float(_xp_required_for_level(new_level)) - 0.001))
 	return {
 		"role": a.role,
 		"race": a.race,
@@ -1773,7 +1790,7 @@ func _fill_merge_slot(slot: Dictionary, data, where_text: String) -> void:
 	var race: String
 	var level: int
 	var tier: int
-	var xp: int
+	var xp: float
 	if data is CAFighter:
 		var unit: CAFighter = data
 		role = unit.role
@@ -1787,7 +1804,7 @@ func _fill_merge_slot(slot: Dictionary, data, where_text: String) -> void:
 		race = String(info["race"])
 		level = int(info["level"])
 		tier = int(info["tier"])
-		xp = int(info["xp"])
+		xp = float(info["xp"])
 	var avatar: CAAvatar = slot["avatar"]
 	avatar.set_unit(role, race, level)
 	var name_label: Label = slot["name"]
@@ -1810,7 +1827,7 @@ func _execute_merge(a_ref: Dictionary, b_ref: Dictionary, result: Dictionary) ->
 	var race := String(result["race"])
 	var new_tier := int(result["tier"])
 	var new_level := int(result["level"])
-	var new_xp := int(result["xp"])
+	var new_xp := float(result["xp"])
 	var a_field := String(a_ref["where"]) == "field"
 	var b_field := String(b_ref["where"]) == "field"
 	if a_field and b_field:
@@ -2833,24 +2850,30 @@ func _kill_enemy(enemy: CAEnemy) -> void:
 
 
 func _grant_kill_xp() -> void:
-	var amount := int(CAConfig.XP["per_kill"])
-	if amount <= 0:
+	var living := 0
+	for f in field:
+		if f.alive:
+			living += 1
+	if living <= 0:
+		return
+	var amount := float(CAConfig.XP["per_kill"]) * _xp_gain_multiplier(living)
+	if amount <= 0.0:
 		return
 	for f in field:
 		if f.alive:
 			_grant_xp(f, amount)
 
 
-func _grant_xp(f: CAFighter, amount: int) -> void:
+func _grant_xp(f: CAFighter, amount: float) -> void:
 	var max_level := int(CAConfig.LEVEL["max"])
 	if f.level >= max_level:
-		f.xp = 0
+		f.xp = 0.0
 		return
 	f.xp += amount
 	var gained := 0
 	while f.level < max_level:
-		var need := f.xp_required()
-		if need <= 0 or f.xp < need:
+		var need := float(f.xp_required())
+		if need <= 0.0 or f.xp + 0.000001 < need:
 			break
 		f.xp -= need
 		var old_max := f.max_hp
@@ -2859,8 +2882,10 @@ func _grant_xp(f: CAFighter, amount: int) -> void:
 		_apply_fighter_mods(f)
 		f.hp = minf(f.max_hp, f.hp + maxf(0.0, f.max_hp - old_max))
 		if f.level >= max_level:
-			f.xp = 0
+			f.xp = 0.0
 			break
+	if f.xp < 0.0:
+		f.xp = 0.0
 	if gained > 0:
 		add_effect("ring", f.position, 34.0, CAUi.GREEN, 0.45)
 		var level_text := "MAX LEVEL" if f.level >= max_level else "LEVEL %d" % f.level
@@ -3234,12 +3259,12 @@ func _sanitize_unit_data(raw) -> Dictionary:
 		race = fallback_race
 	var level := clampi(int(raw.get("level", 1)), 1, int(CAConfig.LEVEL["max"]))
 	var tier := clampi(int(raw.get("tier", 0)), 0, int(CAConfig.TIER["max"]))
-	var xp := maxi(0, int(raw.get("xp", 0)))
+	var xp := maxf(0.0, float(raw.get("xp", 0.0)))
 	var need := _xp_required_for_level(level)
 	if need <= 0:
-		xp = 0
+		xp = 0.0
 	else:
-		xp = mini(xp, need - 1)
+		xp = minf(xp, maxf(0.0, float(need) - 0.001))
 	return {"role": role, "race": race, "level": level, "tier": tier, "xp": xp}
 
 
@@ -3412,7 +3437,7 @@ func _load_progress() -> bool:
 		if info.is_empty():
 			continue
 		var pos := _saved_unit_position(raw)
-		var fighter := _make_fighter(String(info["role"]), String(info["race"]), int(info["level"]), pos, int(info["tier"]), int(info["xp"]))
+		var fighter := _make_fighter(String(info["role"]), String(info["race"]), int(info["level"]), pos, int(info["tier"]), float(info["xp"]))
 		if saved_phase == "running":
 			fighter.hp = clampf(float(raw.get("hp", fighter.max_hp)), 1.0, fighter.max_hp)
 			fighter.attack_timer = maxf(0.0, float(raw.get("attack_timer", fighter.attack_timer)))
@@ -3428,14 +3453,14 @@ func _load_progress() -> bool:
 		var info := _sanitize_unit_data(raw)
 		if info.is_empty():
 			continue
-		inventory.append(CAFighter.new(String(info["role"]), String(info["race"]), int(info["level"]), Vector2.ZERO, int(info["tier"]), int(info["xp"])))
+		inventory.append(CAFighter.new(String(info["role"]), String(info["race"]), int(info["level"]), Vector2.ZERO, int(info["tier"]), float(info["xp"])))
 
 	# A rolled-but-unclaimed capsule goes to the inventory on load.
 	var raw_pending = meta.get("pending", null)
 	if typeof(raw_pending) == TYPE_DICTIONARY and not raw_pending.is_empty():
 		var pinfo := _sanitize_unit_data(raw_pending)
 		if not pinfo.is_empty():
-			inventory.append(CAFighter.new(String(pinfo["role"]), String(pinfo["race"]), int(pinfo["level"]), Vector2.ZERO, int(pinfo["tier"]), int(pinfo["xp"])))
+			inventory.append(CAFighter.new(String(pinfo["role"]), String(pinfo["race"]), int(pinfo["level"]), Vector2.ZERO, int(pinfo["tier"]), float(pinfo["xp"])))
 	pending = {}
 
 	# A reduced party cap moves extra party members back to the inventory.
@@ -3550,7 +3575,7 @@ func _update_labels() -> void:
 		lbl_price.text = "First free"
 	else:
 		lbl_price.text = "Next %s" % CAUi.format_num(_capsule_price())
-	lbl_field_count.text = "%d / %d" % [field.size(), _party_limit()]
+	lbl_field_count.text = "%d / %d · XP %d%%" % [field.size(), _party_limit(), int(round(_xp_gain_multiplier() * 100.0))]
 	lbl_inv_count.text = CAUi.format_num(_inv_total())
 	lbl_phase.text = ["PREP", "RUNNING", "GAME OVER"][int(state)]
 
@@ -3660,7 +3685,7 @@ func _inv_sort(a: String, b: String) -> bool:
 		return String(pa["role"]) < String(pb["role"])
 	if String(pa["race"]) != String(pb["race"]):
 		return String(pa["race"]) < String(pb["race"])
-	return int(pa["xp"]) > int(pb["xp"])
+	return float(pa["xp"]) > float(pb["xp"])
 
 
 func _add_inventory_row(key: String, count: int) -> void:
@@ -3669,7 +3694,7 @@ func _add_inventory_row(key: String, count: int) -> void:
 	var race := String(p["race"])
 	var level := int(p["level"])
 	var tier := int(p["tier"])
-	var xp := int(p["xp"])
+	var xp := float(p["xp"])
 
 	var row := PanelContainer.new()
 	var style := CAUi.style_panel(CAUi.PANEL, CAUi.LINE, 9, 8)

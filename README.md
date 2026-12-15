@@ -112,14 +112,20 @@ rolled separately:
 | Chance | 70% | 25% | 4% | 0.95% | 0.05% |
 
 After that, characters **gain XP by fighting**. Every living member of the
-party gets **1 XP for every enemy the party kills**; the next level costs
-`round(29 × 1.2 ^ (level − 1))` XP (29, 35, 42, 50, ...), so Lv1 → Lv2 is about
-one cleared run level. Levels raise HP, damage, attack speed, range (1% per
-level), crit and move speed; level 3 unlocks the second skill. Levels cap at
-**20** and the cap is displayed as **MAX** instead of the number 20. XP progress
-is kept on the character — in the party or in the inventory — and is shown as
-an XP bar on party cards plus a numeric `XP a / b` in cards and the detail
-panel. Level-ups heal the extra max HP gained.
+party gets **1 XP for every enemy the party kills**, before the party-size
+modifier. **Each party member reduces XP gain by 10%**, so 1 hero earns 90%,
+2 earn 80%, 3 earn 70%, 4 earn 60% and a full party of 5 earns **50%**. XP is
+fractional and displayed to one decimal when needed; the party panel header
+shows the current **XP %**. The next level costs
+`round(29 × 1.2 ^ (level − 1))` XP (29, 35, 42, 50, ...). A solo Lv1 hero
+reaches Lv2 after about 33 kills (one level-1 clear has 29 enemies); a 5-hero
+party earns 50% and needs about 58 kills. Levels raise HP, damage, attack
+speed, range (1% per level), crit and move speed; level 3 unlocks the second
+skill. Levels cap at **20** and the cap is displayed as **MAX** instead of the
+number 20. XP progress is kept on the character — in the party or in the
+inventory — and is shown as an XP bar on party cards plus a numeric
+`XP a / b` in cards and the detail panel. Level-ups heal the extra max HP
+gained.
 
 **Level colour ramp (0 → 20):** grey → green at 10 → golden yellow at 20. It is
 used on avatar level badges, the party-card top tick, inventory level text, the
@@ -354,7 +360,7 @@ session and bought with coins; **Settings → Clear current progress** clears th
   pending capsule result, the free-capsule flag, Quick buy, skill-tree levels,
   every party and inventory character, and an active run: level, hidden wave
   clock, spawn-window countdown, pickup-timer state, time, kills, spawn timer,
-  live enemies, ground pickups, run boosts, Rage/Volley timers and the level
+  live enemies, ground pickups, run boosts, Rage/Volley timers, the level
   prompt.
 - Loading an active run resumes it at the same level, hidden wave clock, spawn
   countdown and pickup-timer state with the party's HP, position and ability
@@ -395,8 +401,10 @@ knockback), enemy scaling/types, money multiplier, caps.
   table) and `bulk_count` (10). The **party limit** is `1 + party skill-tree
   level`, capped by `MAX_FIELD` (5); `CAConfig.TEAM.max_field` is that max.
 - **XP & stars:** edit `CAConfig.XP` (`per_kill`, `base_required`, `growth`),
-  `CAConfig.LEVEL.max` (20) and `CAConfig.LEVEL.range_step` (per-level range
-  growth), and `CAConfig.TIER.max` (3 stars). The merge preview and
+  `CAConfig.XP.per_member_reduction` (0.10 per party member),
+  `CAConfig.XP.min_gain_mult` (0.5 floor), `CAConfig.LEVEL.max` (20) and
+  `CAConfig.LEVEL.range_step` (per-level range growth), and `CAConfig.TIER.max`
+  (3 stars). The merge preview and
   confirmation flow lives in `main.gd`'s roster/merging section
   (`_request_merge_for_unit`, `_find_any_merge_pair`, `_merge_result`); star
   stat multipliers are `CAConfig.TIER.stat_multipliers`.
@@ -525,13 +533,15 @@ knockback), enemy scaling/types, money multiplier, caps.
 - **XP & star-tier progression (current build):**
   - `CAFighter.xp_required()` is 29 / 35 / 42 / 50 / ... / 772 for levels 1–19
     and 0 at the level-20 cap;
-  - granting 29 XP took a Lv1 Warrior to Lv2 (max HP 150 → 192); its next
-    requirement is 35 XP; a Lv1 hero in the natural level-1 clear got 29 kills
-    and reached Lv2;
+  - XP gain multipliers for 1–5 party members measured 0.9 / 0.8 / 0.7 / 0.6 /
+    0.5; a solo Lv1 Warrior gained 0.9 XP per kill and reached Lv2 after 33
+    kills with 0.7 XP left (next requirement 35; text `XP 0.7 / 35`);
+  - a 5-member party gained 0.5 XP each per kill; after 29 kills the Lv1 hero
+    had 14.5 / 29 XP and was still Lv1; the party header showed XP 50%;
   - a Lv20 Warrior has 592.85 HP, 45.79 damage, 0.3241 s attack interval,
     154.7 range, 33.5% crit and 218.24 move (Lv1: 150 HP, 11 damage, 0.72 s,
     130 range, 5% crit, 124 move);
-  - `_grant_kill_xp()` gave all living party members 1 XP;
+  - `_grant_kill_xp()` gave all living party members the same scaled XP;
   - merging two inventory Warrior/Human characters at Lv3 (XP 4) and Lv5
     (XP 8) — same star tier — showed the confirmation (two consumed cards plus
     the new character) and produced one Lv4, 1-star unit with XP 6;
@@ -547,7 +557,8 @@ knockback), enemy scaling/types, money multiplier, caps.
     one enemy was still alive when spawning stopped, so no prompt appeared;
     killing it started a 5.00 s timer and the LEVEL 1 COMPLETE prompt appeared
     5.05 s later;
-  - the Lv1 hero reached Lv2 exactly from those 29 kills (next requirement 35);
+  - with 5 party members the Lv1 hero received 14.5 / 29 XP from those kills
+    (still Lv1);
   - at that prompt, EXTRACT PARTY returned all 5 fielded characters to the
     inventory, reset time/run level/spawn window/timer/kills to 0, kept coins
     153.61, best level 1, best wave 3, multiplier x1.18; the next Start Run
@@ -563,11 +574,11 @@ knockback), enemy scaling/types, money multiplier, caps.
     end/extraction; an extraction during a pending 5.0 flight banked it
     (coins 21.25 → 26.25).
 - **Save/load (current build):**
-  - a version-2 run saved at t=20.00 (level 1, wave_clock 20, 34 s spawn window
+  - a run saved at t=20.00 (level 1, wave_clock 20, 34 s spawn window
     remaining, 2 enemies, 3 pickups, best level 0) reloaded exactly: state
     RUNNING, the same counters, 2 enemies and 3 pickups;
-  - continuing after that reload reached LEVEL 1 COMPLETE at 29 kills, and the
-    Lv1 hero became Lv2 (next requirement 35 XP);
+  - continuing after that reload reached LEVEL 1 COMPLETE at 29 kills; with 5
+    party members the Lv1 hero had 14.5 / 29 XP and stayed Lv1;
   - KEEP GOING; a save at t=74.55 in level 2 (wave_clock 66, 42 s spawn window
     remaining, 3 enemies) reloaded with the same level-2 state;
   - a save taken when the level-2 pickup timer was active (timer 5.00 s, no

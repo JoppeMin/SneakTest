@@ -167,11 +167,15 @@ const LEVEL := {
 ## Character levels are earned with XP while fielded. Every living party
 ## member gets `per_kill` XP for each enemy the party kills. The next level
 ## costs base_required * growth ^ (level - 1): exponential, with the first
-## level tuned to roughly one cleared run level.
+## level tuned to roughly one cleared run level before the party-size penalty.
+## Party size multiplies that XP by 1 - per_member_reduction * party_size
+## (1 hero = 90%, 5 heroes = 50%), down to min_gain_mult.
 const XP := {
 	"per_kill": 1,
 	"base_required": 29,
 	"growth": 1.2,
+	"per_member_reduction": 0.10,
+	"min_gain_mult": 0.5,
 }
 
 

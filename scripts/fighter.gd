@@ -8,7 +8,7 @@ var role := "warrior"
 var race := "human"
 var level := 1
 var tier := 0
-var xp := 0
+var xp := 0.0
 var position := Vector2.ZERO
 var velocity := Vector2.ZERO
 
@@ -33,7 +33,7 @@ var skill1 := ""
 var skill3 := ""
 
 
-func _init(p_role: String = "warrior", p_race: String = "human", p_level: int = 1, p_position: Vector2 = Vector2.ZERO, p_tier: int = 0, p_xp: int = 0) -> void:
+func _init(p_role: String = "warrior", p_race: String = "human", p_level: int = 1, p_position: Vector2 = Vector2.ZERO, p_tier: int = 0, p_xp: float = 0.0) -> void:
 	role = p_role
 	race = p_race
 	level = p_level
