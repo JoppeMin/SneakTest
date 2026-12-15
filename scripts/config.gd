@@ -40,7 +40,9 @@ const RUN := {
 
 ## Classic Reynolds boids: every fighter steers by separation, alignment and
 ## cohesion, plus a shared wander goal and a weak role-rank preference
-## (melee front, mages middle, rangers back).
+## (melee front, mages middle, rangers back). With no ground pickup remaining
+## and the nearest enemy beyond the avoidance radius, the shared target becomes
+## that enemy until close-range avoidance takes over.
 const FLOCK := {
 	"neighbor_radius": 100.0,
 	"separation_radius": 34.0,

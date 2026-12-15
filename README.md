@@ -245,7 +245,13 @@ Movement is a **classic Reynolds flock**:
   rangers **−46** along the flock's heading, so warriors usually lead and
   rangers usually trail, without turning the flock into rigid slots;
 - the flock also **bends toward ground money** inside **400** units — the
-  nearest coin normally, but a **boost pickup takes priority** over coins.
+  nearest coin normally, but a **boost pickup takes priority** over coins;
+- **cleanup approach (lowest target priority):** once every ground pickup (coin
+  or boost) is gone and the nearest enemy is outside the **110**-unit avoidance
+  radius, the shared target becomes that nearest remaining enemy. The fighters
+  close the distance; as soon as one enters the avoidance radius, the
+  short-range avoidance above takes over and it breaks away again. This lets the
+  party hunt down the last enemies instead of wandering while the map is empty.
 
 `FLOCK`, `WORLD` and `CAMERA` in [`scripts/config.gd`](scripts/config.gd) hold
 the radii, weights, map size and follow speed. `main.gd` has `_flock()` and
@@ -667,6 +673,15 @@ top bar, modal skill tree or flat arena describe previous layouts.
     migration adds a default retreat field.
   - The complete Upgrades grid still fits at 550×550 in an 842×715 panel, and
     README previews were regenerated from the new UI and live backgrounds.
+- **Enemy-approach fallback (current build):**
+  - Target checks: no pickups anywhere plus a far enemy selects that enemy; a
+    nearby enemy blocks the target; a coin or boost item anywhere on the map
+    blocks it; the nearest of two far enemies is chosen; no enemies means no
+    fallback target.
+  - Steering checks: with a one-hero party, a far enemy and a rear wander goal,
+    the fighter accelerated toward the enemy; with an enemy inside the avoidance
+    radius it still accelerated away. Existing pickup and close-range-avoidance
+    behavior was left in place.
 - **Tabbed HUD and 2.5D arena (earlier build):**
   - Headless flow checks pass end to end: a new session opens on Battle; the
     empty-state hint click opens Capsules; a free capsule can be bought, opened,

@@ -3296,6 +3296,28 @@ func _update_flock_goal(delta: float) -> void:
 		_pick_flock_goal()
 
 
+func _enemy_approach_goal(center: Vector2) -> Vector2:
+	# Lowest-priority fallback: no ground pickup remains anywhere, so once the
+	# group is outside the avoidance radius it hunts the nearest remaining
+	# enemy instead of wandering. A nearer enemy returns no target here because
+	# the short-range avoidance must win once the party gets close.
+	if not pickups.is_empty() or enemies.is_empty():
+		return Vector2.ZERO
+	var avoid_radius := float(CAConfig.FLOCK["enemy_avoid_radius"])
+	var best_distance := INF
+	var nearest := Vector2.ZERO
+	for enemy in enemies:
+		if enemy.dead:
+			continue
+		var distance := center.distance_to(enemy.position)
+		if distance < best_distance:
+			best_distance = distance
+			nearest = enemy.position
+	if best_distance == INF or best_distance <= avoid_radius:
+		return Vector2.ZERO
+	return nearest
+
+
 func _steer(desired: Vector2, velocity: Vector2, max_force: float) -> Vector2:
 	var force := desired - velocity
 	if force.length() > max_force:
@@ -3364,6 +3386,10 @@ func _flock(delta: float, team_speed: float) -> void:
 		pickup_target = coin_target
 		pickup_weight = float(CAConfig.PICKUPS["coin_weight"])
 
+	# The enemy-approach fallback only applies when every pickup on the map is
+	# gone; item/coin collection keeps its higher priority until then.
+	var enemy_approach_goal := _enemy_approach_goal(center)
+
 	var accelerations := {}
 	for f in living:
 		var separation := Vector2.ZERO
@@ -3398,10 +3424,6 @@ func _flock(delta: float, team_speed: float) -> void:
 			if cohesion_delta.length() > 0.01:
 				acceleration += _steer(cohesion_delta.normalized() * max_speed, f.velocity, max_force) * float(CAConfig.FLOCK["cohesion_weight"])
 
-		var to_goal := flock_goal - f.position
-		if to_goal.length() > 0.01:
-			acceleration += _steer(to_goal.normalized() * max_speed, f.velocity, max_force) * float(CAConfig.FLOCK["seek_weight"])
-
 		# Short-range enemy avoidance outranks pickups: when something gets
 		# close, break off the coin/boost chase and move away from it.
 		var enemy_threat := Vector2.ZERO
@@ -3414,6 +3436,18 @@ func _flock(delta: float, team_speed: float) -> void:
 				enemy_threat += away / enemy_distance * (0.4 + urgency)
 				enemy_urgency = maxf(enemy_urgency, urgency)
 		var avoiding := enemy_urgency > 0.0
+
+		# Base seek is the shared wander goal; when no pickup remains anywhere
+		# and the group is far enough away, that target becomes the nearest
+		# enemy. Fighters close enough to any enemy are avoiding and therefore
+		# keep the wander target instead.
+		var seek_target := flock_goal
+		if enemy_approach_goal != Vector2.ZERO and not avoiding:
+			seek_target = enemy_approach_goal
+		var to_goal := seek_target - f.position
+		if to_goal.length() > 0.01:
+			acceleration += _steer(to_goal.normalized() * max_speed, f.velocity, max_force) * float(CAConfig.FLOCK["seek_weight"])
+
 		if avoiding:
 			acceleration += _steer(enemy_threat.normalized() * max_speed, f.velocity, max_force) * enemy_avoid_weight * (1.0 + enemy_urgency)
 
@@ -3471,6 +3505,10 @@ func _flock(delta: float, team_speed: float) -> void:
 		var to_pickup_group := pickup_target - center
 		if to_pickup_group.length() > 1.0:
 			flock_direction = to_pickup_group.normalized()
+	elif enemy_approach_goal != Vector2.ZERO:
+		var to_approach_group := enemy_approach_goal - center
+		if to_approach_group.length() > 1.0:
+			flock_direction = to_approach_group.normalized()
 	else:
 		var to_goal_group := flock_goal - center
 		if to_goal_group.length() > 1.0:
