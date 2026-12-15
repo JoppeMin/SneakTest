@@ -9,7 +9,7 @@ extends RefCounted
 ## never derived stats, so stat/balance changes recalculate automatically.
 
 const FORMAT := "capsule_arena"
-const VERSION := 2
+const VERSION := 3
 const SAVE_PATH := "user://capsule_arena_save.json"
 const AUTOSAVE_SECONDS := 5.0
 
@@ -72,6 +72,12 @@ static func migrate(data: Dictionary) -> Dictionary:
 		if typeof(run_state) == TYPE_DICTIONARY and not run_state.has("wave_clock"):
 			run_state["wave_clock"] = float(run_state.get("time", 0.0))
 		version = 2
+	if version < 3:
+		# v2 had only regular runs; older saves default to regular mode.
+		var state_v3 = data.get("state", null)
+		if typeof(state_v3) == TYPE_DICTIONARY and not state_v3.has("run_to_death"):
+			state_v3["run_to_death"] = false
+		version = 3
 	if version < 1:
 		version = 1
 	data["version"] = version

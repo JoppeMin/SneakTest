@@ -50,6 +50,7 @@ var level_spawn_remaining := 0.0
 var level_clear_timer_active := false
 var level_clear_timer := 0.0
 var level_prompt_open := false
+var run_to_death := false
 var kills := 0
 var spawn_timer := 0.0
 var next_id := 1
@@ -129,6 +130,7 @@ var tree_list: VBoxContainer
 var level_overlay: Control
 var level_title: Label
 var level_body: Label
+var run_mode_overlay: Control
 
 var gameover_overlay: Control
 var gameover_body: Label
@@ -744,6 +746,52 @@ func _build_overlays() -> void:
 	keep_btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	level_actions.add_child(keep_btn)
 
+	# start-run mode choice
+	run_mode_overlay = Control.new()
+	run_mode_overlay.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	run_mode_overlay.mouse_filter = Control.MOUSE_FILTER_STOP
+	run_mode_overlay.visible = false
+	add_child(run_mode_overlay)
+
+	var run_mode_dim := ColorRect.new()
+	run_mode_dim.color = Color(0.0, 0.0, 0.0, 0.78)
+	run_mode_dim.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	run_mode_dim.mouse_filter = Control.MOUSE_FILTER_STOP
+	run_mode_overlay.add_child(run_mode_dim)
+
+	var run_mode_center := CenterContainer.new()
+	run_mode_center.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	run_mode_overlay.add_child(run_mode_center)
+
+	var run_mode_panel := PanelContainer.new()
+	run_mode_panel.custom_minimum_size = Vector2(660, 0)
+	run_mode_center.add_child(run_mode_panel)
+	var run_mode_box := VBoxContainer.new()
+	run_mode_box.add_theme_constant_override("separation", 10)
+	run_mode_panel.add_child(run_mode_box)
+
+	var run_mode_title := _label("START RUN", 26, CAUi.ACCENT)
+	run_mode_title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	run_mode_box.add_child(run_mode_title)
+
+	var run_mode_body := _label("Choose how this run is played.\n\nREGULAR RUN — each cleared level pauses and offers EXTRACT PARTY or KEEP GOING.\nRUN TO THE DEATH — no level-complete prompts; the run keeps going through levels until the whole party dies (a wipe is permanent).", 12, CAUi.MUTED)
+	run_mode_body.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	run_mode_body.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	run_mode_box.add_child(run_mode_body)
+
+	var run_mode_actions := HBoxContainer.new()
+	run_mode_actions.add_theme_constant_override("separation", 8)
+	run_mode_box.add_child(run_mode_actions)
+	var cancel_run_btn := _button("CANCEL", _on_cancel_run_mode)
+	cancel_run_btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	run_mode_actions.add_child(cancel_run_btn)
+	var regular_run_btn := _button("REGULAR RUN", _on_start_run_regular)
+	regular_run_btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	run_mode_actions.add_child(regular_run_btn)
+	var death_run_btn := _button("RUN TO THE DEATH", _on_start_run_to_death)
+	death_run_btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	run_mode_actions.add_child(death_run_btn)
+
 	# merge confirmation
 	merge_overlay = Control.new()
 	merge_overlay.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
@@ -1238,11 +1286,31 @@ func _on_start_run() -> void:
 	if field.is_empty():
 		_flash_status("Add at least one character to the party first.")
 		return
-	_start_run()
+	run_mode_overlay.visible = true
 
 
-func _start_run() -> void:
+func _on_start_run_regular() -> void:
+	if state != State.PREP:
+		return
+	run_mode_overlay.visible = false
+	_start_run(false)
+
+
+func _on_start_run_to_death() -> void:
+	if state != State.PREP:
+		return
+	run_mode_overlay.visible = false
+	_start_run(true)
+
+
+func _on_cancel_run_mode() -> void:
+	run_mode_overlay.visible = false
+
+
+func _start_run(p_run_to_death: bool = false) -> void:
 	_flush_coin_fly()
+	run_mode_overlay.visible = false
+	run_to_death = p_run_to_death
 	state = State.RUNNING
 	time = 0.0
 	wave = 0
@@ -1271,7 +1339,7 @@ func _start_run() -> void:
 		f.skill1_timer = randf_range(0.0, 1.5)
 		f.skill3_timer = randf_range(0.0, 2.5)
 	_reset_flock()
-	_flash_status("Run started — level 1.")
+	_flash_status("Run to the death started — level 1." if run_to_death else "Run started — level 1.")
 	_refresh_ui()
 	_save_progress()
 
@@ -1354,11 +1422,26 @@ func _spawn_window_seconds() -> float:
 	return maxf(1.0, float(CAConfig.ENEMIES["wave_time"]) * float(_waves_per_level()))
 
 
+func _advance_to_next_level() -> void:
+	level_prompt_open = false
+	level_overlay.visible = false
+	run_level += 1
+	level_spawn_remaining = _spawn_window_seconds()
+	level_clear_timer_active = false
+	level_clear_timer = 0.0
+	spawn_timer = float(CAConfig.ENEMIES["first_spawn_delay"])
+
+
 func _complete_level() -> void:
 	level_clear_timer_active = false
 	level_clear_timer = 0.0
 	best_level = maxi(best_level, run_level)
-	_open_level_prompt()
+	if run_to_death:
+		_advance_to_next_level()
+		_flash_status("Level %d — keep going." % run_level)
+		_refresh_ui()
+	else:
+		_open_level_prompt()
 	_save_progress()
 
 
@@ -1379,20 +1462,14 @@ func _open_level_prompt() -> void:
 func _on_keep_going() -> void:
 	if not level_prompt_open:
 		return
-	level_prompt_open = false
-	level_overlay.visible = false
-	run_level += 1
-	level_spawn_remaining = _spawn_window_seconds()
-	level_clear_timer_active = false
-	level_clear_timer = 0.0
-	spawn_timer = float(CAConfig.ENEMIES["first_spawn_delay"])
+	_advance_to_next_level()
 	_flash_status("Level %d — keep going." % run_level)
 	_refresh_ui()
 	_save_progress()
 
 
 func _on_extract_party() -> void:
-	if state != State.RUNNING or not level_prompt_open:
+	if state != State.RUNNING or not level_prompt_open or run_to_death:
 		return
 	var extracted := field.size()
 	for f in field:
@@ -1440,6 +1517,7 @@ func _clear_run_progress() -> void:
 	_reset_run_buffs()
 	buffs["rage_until"] = 0.0
 	buffs["volley_until"] = 0.0
+	run_to_death = false
 
 
 func _on_settings_menu_pressed(id: int) -> void:
@@ -1480,6 +1558,7 @@ func _on_reset_confirmed() -> void:
 	level_clear_timer = 0.0
 	kills = 0
 	level_prompt_open = false
+	run_to_death = false
 	spawn_timer = 0.0
 	next_id = 1
 	best_wave = 0
@@ -1497,6 +1576,7 @@ func _on_reset_confirmed() -> void:
 	tree_overlay.visible = false
 	merge_overlay.visible = false
 	level_overlay.visible = false
+	run_mode_overlay.visible = false
 	coin_fly.clear()
 	merge_pending = {}
 	merge_all_mode = false
@@ -3214,6 +3294,7 @@ func _save_progress() -> void:
 		"kills": kills,
 		"spawn_timer": spawn_timer,
 		"level_prompt_open": level_prompt_open,
+		"run_to_death": run_to_death,
 		"rage_until": float(buffs["rage_until"]),
 		"volley_until": float(buffs["volley_until"]),
 		"run_buffs": run_buffs.duplicate(true),
@@ -3390,6 +3471,7 @@ func _load_progress() -> bool:
 	kills = 0
 	spawn_timer = 0.0
 	level_prompt_open = false
+	run_to_death = false
 	next_id = 1
 	selected_field_id = -1
 	selected_inv_key = ""
@@ -3406,6 +3488,7 @@ func _load_progress() -> bool:
 	tree_overlay.visible = false
 	merge_overlay.visible = false
 	level_overlay.visible = false
+	run_mode_overlay.visible = false
 	merge_pending = {}
 	merge_all_mode = false
 	merge_all_done = 0
@@ -3471,6 +3554,7 @@ func _load_progress() -> bool:
 
 	if saved_phase == "running" and not field.is_empty():
 		state = State.RUNNING
+		run_to_death = bool(state_data.get("run_to_death", false))
 		time = maxf(0.0, float(state_data.get("time", 0.0)))
 		kills = maxi(0, int(state_data.get("kills", 0)))
 		spawn_timer = maxf(0.0, float(state_data.get("spawn_timer", 0.0)))
@@ -3577,7 +3661,10 @@ func _update_labels() -> void:
 		lbl_price.text = "Next %s" % CAUi.format_num(_capsule_price())
 	lbl_field_count.text = "%d / %d · XP %d%%" % [field.size(), _party_limit(), int(round(_xp_gain_multiplier() * 100.0))]
 	lbl_inv_count.text = CAUi.format_num(_inv_total())
-	lbl_phase.text = ["PREP", "RUNNING", "GAME OVER"][int(state)]
+	if state == State.RUNNING and run_to_death:
+		lbl_phase.text = "TO THE DEATH"
+	else:
+		lbl_phase.text = ["PREP", "RUNNING", "GAME OVER"][int(state)]
 
 	if status_override != "":
 		lbl_status.text = status_override

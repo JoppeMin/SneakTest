@@ -273,6 +273,15 @@ progress bar, so availability is visible without opening the detail panel.
 
 ## Run levels & extraction
 
+- Pressing **START RUN** asks how the run will be played:
+  - **REGULAR RUN** — every cleared level pauses and offers EXTRACT PARTY or
+    KEEP GOING.
+  - **RUN TO THE DEATH** — the level-complete prompt is skipped; after each
+    cleared level the run automatically advances to the next one and keeps
+    going until the whole party is wiped out. All fielded characters are lost
+    on the wipe. The phase strip shows **TO THE DEATH**, and the mode is saved
+    with an active run.
+  - **CANCEL** returns to prep without starting.
 - A run is split into **levels**. Each level starts with a finite **spawn
   phase** lasting `CAConfig.RUN.waves_per_level` hidden wave lengths (3 × 18 s
   by default). During that phase enemies spawn at the usual scaling rate.
@@ -361,7 +370,7 @@ session and bought with coins; **Settings → Clear current progress** clears th
   every party and inventory character, and an active run: level, hidden wave
   clock, spawn-window countdown, pickup-timer state, time, kills, spawn timer,
   live enemies, ground pickups, run boosts, Rage/Volley timers, the level
-  prompt.
+  prompt and the chosen run mode (Regular / Run to the Death).
 - Loading an active run resumes it at the same level, hidden wave clock, spawn
   countdown and pickup-timer state with the party's HP, position and ability
   timers, plus the saved enemies and ground pickups. Projectiles and visual
@@ -565,6 +574,12 @@ knockback), enemy scaling/types, money multiplier, caps.
     began at LEVEL 1 with a 54 s spawn window;
   - forcing a wipe showed “Reached level 1 … (best level 1)” on game over, with
     no wave text.
+  - START RUN opened the mode dialog with state still PREP; CANCEL closed it;
+    REGULAR RUN started with `run_to_death=false` and its cleared level showed
+    the LEVEL 1 COMPLETE prompt;
+  - RUN TO THE DEATH set the phase strip to **TO THE DEATH**, and after the
+    same level clear it auto-advanced to LEVEL 2 with no prompt and no
+    extraction overlay (run_to_death=true, best level 1, 54 s spawn window).
 - **Coin flight animation (current build):**
   - a 2.5-coin pickup left the balance at 10.0 immediately; after 0.16 s it
     was still 10.0, and after 0.33 s it was 12.5 with the flight queue empty;
@@ -587,6 +602,10 @@ knockback), enemy scaling/types, money multiplier, caps.
   - old version-1 running saves without the new clear-phase fields loaded as
     RUNNING with derived level 2, wave_clock 54.1 and a 53.9 s spawn window;
     an old prompt-open save reopened the LEVEL 1 COMPLETE prompt;
+  - an old version-2 save without a run-mode field loaded as a regular run;
+  - a RUN TO THE DEATH run saved after clearing level 1 (run_level 2) reloaded
+    as RUNNING with run_to_death true, phase **TO THE DEATH**, and the Lv1
+    hero's fractional 14.5 / 29 XP intact;
   - Clear current progress reset memory and wrote a fresh save; reloading was
     fresh;
   - a synthetic version-99 save with an unknown role/race, level 99, tier 99,
